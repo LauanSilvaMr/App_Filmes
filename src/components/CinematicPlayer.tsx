@@ -185,8 +185,7 @@ export const CinematicPlayer: React.FC<CinematicPlayerProps> = ({
         (host === 'www.youtube.com' || host === 'youtube.com' || host === 'www.youtube-nocookie.com') &&
         parsed.pathname.startsWith('/embed/')
           ? true
-          : (host === 'www.dailymotion.com' || host === 'dailymotion.com' || host === 'geo.dailymotion.com') &&
-              (parsed.pathname.startsWith('/embed/') || parsed.pathname === '/player.html')
+          : host === 'player.vimeo.com' && parsed.pathname.startsWith('/video/')
             ? true
             : false;
       return allowedHost ? parsed.toString() : null;

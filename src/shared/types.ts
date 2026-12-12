@@ -1,4 +1,4 @@
-export type MediaType = 'movie' | 'series' | 'anime' | 'documentary' | 'short' | 'live' | 'trailer';
+export type MediaType = 'movie' | 'series' | 'anime' | 'short' | 'trailer';
 
 export type ProviderCategory =
   | 'metadata'
@@ -55,21 +55,44 @@ export interface ExternalIds {
   tmdbId?: string;
   imdbId?: string;
   tvmazeId?: string;
+  traktId?: string;
+  simklId?: string;
   anilistId?: string;
   malId?: string;
   kitsuId?: string;
   shikimoriId?: string;
   locId?: string;
-  dailymotionId?: string;
+  europeanaId?: string;
+  vimeoId?: string;
   wikidataId?: string;
   ancineId?: string;
-  iptvChannelId?: string;
   archiveId?: string;
-  wikimediaTitle?: string;
   peertubeUuid?: string;
   peertubeHost?: string;
-  nasaId?: string;
   jellyfinId?: string;
+}
+
+export interface AggregatedRatings {
+  imdb?: number;
+  rt?: number; // Rotten Tomatoes Tomatometer 0..100
+  metacritic?: number; // 0..100
+  letterboxd?: number; // 0..5
+}
+
+export interface ReleaseDatesBR {
+  theatricalBR?: string; // YYYY-MM-DD
+  digitalBR?: string; // YYYY-MM-DD
+  streamingBR?: string; // YYYY-MM-DD
+  tvBR?: string; // YYYY-MM-DD
+}
+
+export interface WatchProviderOffer {
+  name: string;
+  logo?: string;
+  type: 'flatrate' | 'free' | 'ads' | 'rent' | 'buy';
+  deeplink?: string;
+  region?: string;
+  source?: string; // e.g. 'TMDB (JustWatch)', 'Watchmode', 'Streaming Availability'
 }
 
 export interface SubtitleTrack {
@@ -152,7 +175,7 @@ export interface MediaItem {
   providerId: string;
   providerName: string;
   mediaType: MediaType;
-  contentKind?: 'feature' | 'episode' | 'short' | 'trailer' | 'extra' | 'scientific';
+  contentKind?: 'feature' | 'episode' | 'short' | 'trailer' | 'extra';
   title: string;
   originalTitle?: string;
   romanizedTitle?: string;
@@ -200,8 +223,13 @@ export interface MediaItem {
   sourceUrl?: string;
   provenance: string[];
   introSkipWindow?: { startSec: number; endSec: number; verified: boolean };
-  liveLabels?: string[];
   publicDomainVerified?: boolean;
+  ratings?: AggregatedRatings;
+  releaseDates?: ReleaseDatesBR;
+  watchProviders?: WatchProviderOffer[];
+  leavingDate?: string; // YYYY-MM-DD when title is leaving a BR catalog
+  leavingService?: string;
+  countdownDays?: number;
 }
 
 export interface NormalizedTitleStream {
@@ -216,7 +244,7 @@ export interface NormalizedTitleStream {
 export interface NormalizedTitle {
   id: string;
   source: string;
-  type: 'movie' | 'series' | 'anime' | 'live' | 'trailer';
+  type: 'movie' | 'series' | 'anime' | 'trailer';
   title: string;
   originalTitle: string;
   year?: number;
@@ -225,63 +253,79 @@ export interface NormalizedTitle {
   backdrop?: string;
   logo?: string;
   rating?: number;
+  ratings?: AggregatedRatings;
   genres: string[];
   externalIds: {
     imdb?: string;
     tmdb?: string;
     tvmaze?: string;
+    trakt?: string;
+    simkl?: string;
     anilist?: string;
     mal?: string;
     kitsu?: string;
     shikimori?: string;
     loc?: string;
-    dailymotion?: string;
+    europeana?: string;
+    vimeo?: string;
     wikidata?: string;
     ancine?: string;
-    iptv?: string;
   };
+  releaseDates?: ReleaseDatesBR;
+  watchProviders?: WatchProviderOffer[];
   streams: NormalizedTitleStream[];
   trailer?: {
-    site: 'YouTube' | 'Dailymotion';
+    site: 'YouTube' | 'Vimeo';
     videoId?: string;
     embedUrl: string;
     watchUrl: string;
     title?: string;
   };
-  labels?: string[];
   country?: string;
   languages?: string[];
+  leavingDate?: string;
+  leavingService?: string;
   updatedAt: string;
 }
 
-export interface LiveChannelItem {
+export interface ReleasesSection {
+  id:
+    | 'in_theaters_br'
+    | 'streaming_this_week'
+    | 'coming_soon'
+    | 'new_episodes'
+    | 'series_premieres'
+    | 'most_anticipated'
+    | 'simkl_trending'
+    | 'season_animes'
+    | 'leaving_soon';
+  title: string;
+  subtitle: string;
+  items: MediaItem[];
+  sourceAttribution: string;
+  emptyHint?: string;
+}
+
+export interface ReleasesFeedResponse {
+  generatedAt: string;
+  region: string;
+  sections: ReleasesSection[];
+}
+
+export interface StreamingAlert {
   id: string;
-  name: string;
-  country: string;
-  countryName?: string;
-  categories: string[];
-  languages: string[];
-  logo?: string;
-  website?: string;
-  isNsfw?: boolean;
-  streamUrl: string;
-  proxiedStreamUrl: string;
-  referrer?: string;
-  userAgent?: string;
-  quality?: string;
-  labels: string[];
-  isGeoBlocked: boolean;
-  isNot247: boolean;
-  epgGuideUrl?: string;
-}
-
-export interface LiveTvCatalogResponse {
-  channels: LiveChannelItem[];
-  total: number;
-  countries: { code: string; name: string; count: number }[];
-  categories: { id: string; name: string; count: number }[];
-  languages: string[];
-  updatedAt: string;
+  mediaId: string;
+  title: string;
+  mediaType: MediaType;
+  posterUrl?: string;
+  year?: number;
+  externalIds: ExternalIds;
+  region: string;
+  createdAt: string;
+  lastCheckedAt?: string;
+  status: 'watching' | 'available';
+  matchedProviders?: WatchProviderOffer[];
+  notifiedAt?: string;
 }
 
 export interface SourceHealthEntry {
@@ -528,7 +572,6 @@ export interface AdminOverview {
     movies: number;
     series: number;
     animes: number;
-    documentaries: number;
     shorts: number;
     episodes: number;
     playable: number;

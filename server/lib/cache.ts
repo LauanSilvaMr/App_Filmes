@@ -161,23 +161,37 @@ export const globalCache = new MemoryCache(1200);
 const metricsMap = new Map<string, ProviderMetricState>();
 
 export const SOURCE_TTL_SECONDS = {
-  tvmaze: 3600, // 1h
-  anilist: 3600, // 1h
-  kitsu: 3600, // 1h
-  shikimori: 3600, // 1h
-  trakt: 3600, // 1h
-  cinemeta: 21600, // 6h
-  kinocheck: 21600, // 6h
-  dailymotion: 3600, // 1h
-  library_of_congress: 21600, // 6h
-  wikidata: 43200, // 12h
-  iptv_org: 86400, // 24h
-  imdb_datasets: 86400, // 24h
-  ancine: 86400, // 24h
+  // Lançamentos, calendários e trending = 1h
+  releases: 3600,
+  tvmaze: 3600,
+  anilist: 3600,
+  kitsu: 3600,
+  shikimori: 3600,
+  trakt: 3600,
+  simkl: 10800, // 3h
+  tmdb_releases: 3600,
+  // Watch providers BR = 12h
+  watch_providers: 43200,
+  streaming_availability: 43200,
+  // Metadados = 24h
+  cinemeta: 86400,
+  kinocheck: 86400,
+  youtube: 86400,
+  youtube_data: 86400,
+  library_of_congress: 86400,
+  europeana: 86400,
+  vimeo: 86400,
+  wikidata: 86400,
+  wikipedia_pt: 86400,
+  mdblist: 604800, // 7d
+  opensubtitles: 86400,
+  // Datasets diários = 24h
+  imdb_datasets: 86400,
+  ancine: 86400,
+  anime_offline_db: 86400,
+  // Arte e Watchmode (até 30 dias)
+  fanart: 604800,
   watchmode: 2592000, // 30 days max
-  streaming_availability: 43200, // 12h
-  opensubtitles: 86400, // 24h
-  fanart: 604800, // 7 days
 } as const;
 
 // Per-provider concurrency limiter and per-minute rate limiter to protect external APIs
@@ -187,25 +201,29 @@ const rateWindowByProvider = new Map<string, number[]>();
 
 const MAX_CONCURRENCY_PER_PROVIDER: Record<string, number> = {
   internet_archive: 4,
+  peertube: 3,
+  library_of_congress: 2,
+  europeana: 2,
+  vimeo: 2,
   tvmaze: 4,
   anilist: 2,
   kitsu: 2,
   shikimori: 2,
-  peertube: 3,
-  nasa: 3,
-  wikimedia_commons: 3,
-  library_of_congress: 2,
-  iptv_org: 3,
-  dailymotion: 3,
+  anime_offline_db: 1,
   cinemeta: 3,
   wikidata: 2,
+  wikipedia_pt: 3,
   kinocheck: 2,
+  youtube: 2,
+  youtube_data: 2,
   imdb_datasets: 1,
   ancine: 2,
   trakt: 2,
+  simkl: 3,
   watchmode: 2,
   streaming_availability: 2,
   opensubtitles: 2,
+  mdblist: 2,
   fanart: 3,
   tmdb: 5,
   omdb: 2,
@@ -216,13 +234,19 @@ const MAX_RPM_PER_PROVIDER: Record<string, number> = {
   kitsu: 60,
   shikimori: 45,
   library_of_congress: 20,
-  dailymotion: 60,
+  europeana: 30,
+  vimeo: 40,
   wikidata: 20,
+  wikipedia_pt: 60,
   kinocheck: 45,
+  youtube: 40,
+  youtube_data: 40,
   trakt: 90,
+  simkl: 60,
   watchmode: 30,
   streaming_availability: 30,
   opensubtitles: 30,
+  mdblist: 45,
   fanart: 60,
 };
 

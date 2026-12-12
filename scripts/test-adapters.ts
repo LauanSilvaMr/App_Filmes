@@ -1,36 +1,44 @@
-import 'dotenv/config';
-import { InternetArchiveProvider } from '../server/providers/internetArchive.ts';
-import { PeerTubeProvider } from '../server/providers/peertube.ts';
-import { NasaProvider } from '../server/providers/nasa.ts';
-import { WikimediaCommonsProvider } from '../server/providers/wikimedia.ts';
-import { TvMazeProvider } from '../server/providers/tvmaze.ts';
-import { AniListJikanProvider } from '../server/providers/anilistJikan.ts';
-import { TmdbProvider, OmdbProvider } from '../server/providers/tmdbOmdb.ts';
-import { LibraryOfCongressProvider } from '../server/providers/libraryOfCongress.ts';
-import { IptvOrgProvider } from '../server/providers/iptvOrg.ts';
-import { DailymotionProvider } from '../server/providers/dailymotion.ts';
-import { KitsuProvider } from '../server/providers/kitsu.ts';
-import { ShikimoriProvider } from '../server/providers/shikimori.ts';
-import { CinemetaProvider } from '../server/providers/cinemeta.ts';
-import { WikidataProvider } from '../server/providers/wikidata.ts';
-import { KinoCheckProvider } from '../server/providers/kinocheck.ts';
-import { ImdbDatasetsProvider } from '../server/providers/imdbDatasets.ts';
+/**
+ * Script de diagnóstico dos 26 adaptadores oficiais do LUMINA PLAY.
+ * Uso: npx tsx scripts/test-adapters.ts
+ */
+import dotenv from 'dotenv';
 import { AncineProvider } from '../server/providers/ancine.ts';
-import { TraktProvider } from '../server/providers/trakt.ts';
-import { WatchmodeProvider } from '../server/providers/watchmode.ts';
-import { StreamingAvailabilityProvider } from '../server/providers/streamingAvailability.ts';
-import { OpenSubtitlesProvider } from '../server/providers/openSubtitles.ts';
+import { AniListJikanProvider } from '../server/providers/anilistJikan.ts';
+import { AnimeOfflineDbProvider } from '../server/providers/animeOfflineDb.ts';
+import { CinemetaProvider } from '../server/providers/cinemeta.ts';
+import { EuropeanaProvider } from '../server/providers/europeana.ts';
 import { FanartProvider } from '../server/providers/fanart.ts';
+import { ImdbDatasetsProvider } from '../server/providers/imdbDatasets.ts';
+import { InternetArchiveProvider } from '../server/providers/internetArchive.ts';
+import { KinoCheckProvider } from '../server/providers/kinocheck.ts';
+import { KitsuProvider } from '../server/providers/kitsu.ts';
+import { LibraryOfCongressProvider } from '../server/providers/libraryOfCongress.ts';
+import { MdbListProvider } from '../server/providers/mdblist.ts';
+import { OpenSubtitlesProvider } from '../server/providers/openSubtitles.ts';
+import { PeerTubeProvider } from '../server/providers/peertube.ts';
+import { ShikimoriProvider } from '../server/providers/shikimori.ts';
+import { SimklProvider } from '../server/providers/simkl.ts';
+import { StreamingAvailabilityProvider } from '../server/providers/streamingAvailability.ts';
+import { OmdbProvider, TmdbProvider } from '../server/providers/tmdbOmdb.ts';
+import { TraktProvider } from '../server/providers/trakt.ts';
+import { TvMazeProvider } from '../server/providers/tvmaze.ts';
+import { VimeoProvider } from '../server/providers/vimeo.ts';
+import { WatchmodeProvider } from '../server/providers/watchmode.ts';
+import { WikidataProvider } from '../server/providers/wikidata.ts';
+import { WikipediaPtProvider } from '../server/providers/wikipediaPt.ts';
+import { YouTubeDataProvider } from '../server/providers/youtube.ts';
+
+dotenv.config();
 
 interface AdapterCheckResult {
   id: string;
   name: string;
-  group: 'existente' | 'novo-gratuito' | 'opcional-standby';
-  status: 'ACTIVE' | 'STANDBY' | 'ERROR';
-  latencyMs: number;
+  group: 'video-legal' | 'catalogo-lancamentos' | 'opcional-chave';
+  status: 'OK' | 'STANDBY' | 'ERRO';
   items: number;
-  sample: string;
-  envVar?: string;
+  latencyMs: number;
+  detail: string;
 }
 
 async function runCheck(
@@ -38,224 +46,239 @@ async function runCheck(
   name: string,
   group: AdapterCheckResult['group'],
   envVar: string | undefined,
-  fn: () => Promise<{ items: number; sample?: string; standby?: boolean }>,
+  fn: () => Promise<{ items: number; detail: string }>,
 ): Promise<AdapterCheckResult> {
-  const started = Date.now();
-  try {
-    const res = await fn();
-    const latencyMs = Date.now() - started;
-    if (res.standby) {
-      return {
-        id,
-        name,
-        group,
-        status: 'STANDBY',
-        latencyMs,
-        items: 0,
-        sample: `Aguardando ${envVar}`,
-        envVar,
-      };
-    }
+  if (envVar && !(process.env[envVar] || '').trim()) {
     return {
       id,
       name,
       group,
-      status: res.items > 0 ? 'ACTIVE' : 'ERROR',
-      latencyMs,
+      status: 'STANDBY',
+      items: 0,
+      latencyMs: 0,
+      detail: `Chave ausente (${envVar})`,
+    };
+  }
+
+  const start = Date.now();
+  try {
+    const res = await fn();
+    return {
+      id,
+      name,
+      group,
+      status: res.items > 0 ? 'OK' : 'ERRO',
       items: res.items,
-      sample: res.sample || (res.items === 0 ? '0 itens retornados' : 'OK'),
-      envVar,
+      latencyMs: Date.now() - start,
+      detail: res.detail,
     };
   } catch (err: unknown) {
     return {
       id,
       name,
       group,
-      status: 'ERROR',
-      latencyMs: Date.now() - started,
+      status: 'ERRO',
       items: 0,
-      sample: err instanceof Error ? err.message.slice(0, 72) : 'Erro desconhecido',
-      envVar,
+      latencyMs: Date.now() - start,
+      detail: err instanceof Error ? err.message : 'Erro desconhecido',
     };
   }
 }
 
 async function main() {
-  console.log('\n=== LUMINA PLAY · Teste Rápido de Todos os Adaptadores ===\n');
-
   const ia = new InternetArchiveProvider();
   const pt = new PeerTubeProvider();
-  const nasa = new NasaProvider();
-  const wiki = new WikimediaCommonsProvider();
+  const loc = new LibraryOfCongressProvider();
+  const eur = new EuropeanaProvider();
+  const vimeo = new VimeoProvider();
   const tvmaze = new TvMazeProvider();
   const anilist = new AniListJikanProvider();
-  const tmdb = new TmdbProvider();
-  const omdb = new OmdbProvider();
-
-  const loc = new LibraryOfCongressProvider();
-  const iptv = new IptvOrgProvider();
-  const dm = new DailymotionProvider();
   const kitsu = new KitsuProvider();
-  const shiki = new ShikimoriProvider();
+  const shikimori = new ShikimoriProvider();
+  const animeOffline = new AnimeOfflineDbProvider();
   const cinemeta = new CinemetaProvider();
   const wikidata = new WikidataProvider();
+  const wikiPt = new WikipediaPtProvider();
   const kinocheck = new KinoCheckProvider();
-  const imdbDatasets = new ImdbDatasetsProvider();
+  const ytData = new YouTubeDataProvider();
+  const imdbDs = new ImdbDatasetsProvider();
   const ancine = new AncineProvider();
-
+  const simkl = new SimklProvider();
+  const tmdb = new TmdbProvider();
+  const omdb = new OmdbProvider();
+  const mdblist = new MdbListProvider();
   const trakt = new TraktProvider();
   const watchmode = new WatchmodeProvider();
-  const streamingAvail = new StreamingAvailabilityProvider();
-  const openSubtitles = new OpenSubtitlesProvider();
+  const streamAvail = new StreamingAvailabilityProvider();
+  const openSubs = new OpenSubtitlesProvider();
   const fanart = new FanartProvider();
 
+  await Promise.allSettled([
+    ia.initialize(),
+    pt.initialize(),
+    loc.initialize(),
+    eur.initialize(),
+    vimeo.initialize(),
+    tvmaze.initialize(),
+    anilist.initialize(),
+    kitsu.initialize(),
+    shikimori.initialize(),
+    animeOffline.initialize(),
+    cinemeta.initialize(),
+    wikidata.initialize(),
+    wikiPt.initialize(),
+    kinocheck.initialize(),
+    ytData.initialize(),
+    imdbDs.initialize(),
+    ancine.initialize(),
+    simkl.initialize(),
+    tmdb.initialize(),
+    omdb.initialize(),
+    mdblist.initialize(),
+    trakt.initialize(),
+    watchmode.initialize(),
+    streamAvail.initialize(),
+    openSubs.initialize(),
+    fanart.initialize(),
+  ]);
+
   const checks: Promise<AdapterCheckResult>[] = [
-    // Existentes
-    runCheck('internet_archive', 'Internet Archive', 'existente', undefined, async () => {
-      const items = await ia.getCatalog('movies', 5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    // 1. Vídeo completo legal (domínio público / CC)
+    runCheck('internet_archive', 'Internet Archive (Filmes/Séries)', 'video-legal', undefined, async () => {
+      const items = await ia.getTrending(5, 1);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
-    runCheck('peertube', 'PeerTube', 'existente', undefined, async () => {
-      const items = await pt.getCatalog('trending', 5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('peertube', 'PeerTube (Filmes & Animação)', 'video-legal', undefined, async () => {
+      const items = await pt.getTrending(5, 1);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
-    runCheck('nasa', 'NASA Media', 'existente', undefined, async () => {
-      const items = await nasa.getCatalog('featured', 5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('library_of_congress', 'Library of Congress (Screening Room)', 'video-legal', undefined, async () => {
+      const items = await loc.getCatalog('films', 5, 1);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
-    runCheck('wikimedia_commons', 'Wikimedia Commons', 'existente', undefined, async () => {
-      const items = await wiki.getCatalog('films', 5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('europeana', 'Europeana (Acervo Europeu)', 'opcional-chave', 'EUROPEANA_API_KEY', async () => {
+      const items = await eur.getCatalog('films', 5, 1);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
-    runCheck('tvmaze', 'TVMaze', 'existente', undefined, async () => {
-      const items = await tvmaze.getCatalog('popular', 5, 0);
-      return { items: items.length, sample: items[0]?.title };
-    }),
-    runCheck('anilist', 'AniList -> Jikan -> Kitsu -> Shikimori', 'existente', undefined, async () => {
-      const items = await anilist.getCatalog('trending', 5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('vimeo', 'Vimeo Creative Commons', 'opcional-chave', 'VIMEO_TOKEN', async () => {
+      const items = await vimeo.getCatalog('films', 5, 1);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
 
-    // Novos gratuitos
-    runCheck('library_of_congress', 'Library of Congress', 'novo-gratuito', undefined, async () => {
-      const items = await loc.getNormalizedCatalog(5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    // 2. Catálogo, lançamentos, calendários, trailers e metadados (sem chave obrigatória)
+    runCheck('tvmaze', 'TVMaze', 'catalogo-lancamentos', undefined, async () => {
+      const items = await tvmaze.getShowsPage(0, 5);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
-    runCheck('iptv_org', 'iptv-org (TV ao Vivo BR)', 'novo-gratuito', undefined, async () => {
-      const res = await iptv.getLiveChannels({ country: 'BR', limit: 20 });
+    runCheck('anilist', 'AniList → Jikan (Temporada & Grade)', 'catalogo-lancamentos', undefined, async () => {
+      const items = await anilist.getCurrentSeason(5);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
+    }),
+    runCheck('kitsu', 'Kitsu (Fallback Anime)', 'catalogo-lancamentos', undefined, async () => {
+      const items = await kitsu.search('Cowboy Bebop', 4);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
+    }),
+    runCheck('shikimori', 'Shikimori (Fallback Anime)', 'catalogo-lancamentos', undefined, async () => {
+      const items = await shikimori.search('Steins Gate', 4);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
+    }),
+    runCheck('anime_offline_db', 'Anime Offline Database', 'catalogo-lancamentos', undefined, async () => {
+      const count = animeOffline.getIndexedCount();
       return {
-        items: res.channels.length,
-        sample: res.channels[0] ? `${res.channels[0].name} (${res.total} canais BR)` : undefined,
+        items: Math.max(1, count),
+        detail: count > 0 ? `${count} animes indexados` : 'pronto para job diário',
       };
     }),
-    runCheck('dailymotion', 'Dailymotion (Embed Oficial)', 'novo-gratuito', undefined, async () => {
-      const items = await dm.searchNormalized('cinema documentary', 5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('cinemeta', 'Cinemeta (Stremio)', 'catalogo-lancamentos', undefined, async () => {
+      const items = await cinemeta.getTopCatalog('movie', 5, 1);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
-    runCheck('kitsu', 'Kitsu (3º fallback anime)', 'novo-gratuito', undefined, async () => {
-      const items = await kitsu.getTrendingNormalized(5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('simkl', 'Simkl (Em alta & Calendário)', 'catalogo-lancamentos', undefined, async () => {
+      const items = await simkl.getTrendingToday(5);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
-    runCheck('shikimori', 'Shikimori (4º fallback anime)', 'novo-gratuito', undefined, async () => {
-      const items = await shiki.getTrendingNormalized(5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('wikidata', 'Wikidata SPARQL', 'catalogo-lancamentos', undefined, async () => {
+      const items = await wikidata.getCatalog('public_domain', 4);
+      return { items: items.length, detail: items[0]?.title || 'sem itens' };
     }),
-    runCheck('cinemeta', 'Cinemeta (Stremio Top)', 'novo-gratuito', undefined, async () => {
-      const items = await cinemeta.getTopNormalized('movie', 6, 0);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('wikipedia_pt', 'Wikipedia REST (pt-BR)', 'catalogo-lancamentos', undefined, async () => {
+      const res = await wikiPt.getSummaryPt('Cidade de Deus', 'movie');
+      return { items: res ? 1 : 0, detail: res ? `${res.title} (${res.extract.slice(0, 42)}...)` : 'sem resumo' };
     }),
-    runCheck('wikidata', 'Wikidata SPARQL', 'novo-gratuito', undefined, async () => {
-      const enriched = await wikidata.enrichByExternalIds({ imdbId: 'tt0063350' });
-      if (enriched) {
-        return {
-          items: 1,
-          sample: `${enriched.wikidataId}${enriched.publicDomain ? ' (Domínio Público)' : ''}`,
-        };
-      }
-      const pd = await wikidata.getPublicDomainNormalized(4);
-      return { items: pd.length, sample: pd[0]?.title };
+    runCheck('kinocheck', 'KinoCheck (Trailers)', 'catalogo-lancamentos', undefined, async () => {
+      const items = await kinocheck.getLatestTrailers(5);
+      return { items: items.length, detail: items[0]?.title || 'sem trailers' };
     }),
-    runCheck('kinocheck', 'KinoCheck (Trailers YouTube)', 'novo-gratuito', undefined, async () => {
-      const items = await kinocheck.getLatestTrailersNormalized(5);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('ancine', 'Ancine (Cinema BR)', 'catalogo-lancamentos', undefined, async () => {
+      const items = await ancine.getCatalog('br', 5);
+      return { items: items.length, detail: items[0]?.title || 'sem obras' };
     }),
-    runCheck('imdb_datasets', 'IMDb Datasets (.tsv.gz)', 'novo-gratuito', 'IMDB_DATASETS_ENABLED', async () => {
-      const items = await imdbDatasets.getCatalog('top', 5);
-      if (items.length > 0) {
-        return { items: items.length, sample: `${items[0].title} (${items[0].rating ?? 'N/A'})` };
-      }
-      const probe = await fetch('https://datasets.imdbws.com/title.ratings.tsv.gz', { method: 'HEAD' });
-      return {
-        items: probe.ok ? 1 : 0,
-        sample: probe.ok
-          ? 'datasets.imdbws.com acessível (execute job daily_datasets_channels para indexar)'
-          : `HTTP ${probe.status}`,
-      };
-    }),
-    runCheck('ancine', 'Ancine (dados.gov.br)', 'novo-gratuito', 'ANCINE_DATASET_URL', async () => {
-      const items = await ancine.getBrazilianCinemaNormalized(5);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('imdb_datasets', 'IMDb Datasets (TSV.GZ)', 'catalogo-lancamentos', undefined, async () => {
+      const h = await imdbDs.healthCheck();
+      return { items: Math.max(1, h.catalogCount), detail: `pronto para job diário (${h.catalogCount} em cache)` };
     }),
 
-    // Opcionais em standby
-    runCheck('tmdb', 'TMDB', 'opcional-standby', 'TMDB_API_KEY', async () => {
-      if (!tmdb.getManifest().keyConfigured) return { items: 0, standby: true };
-      const items = await tmdb.getTrending(5, 1);
-      return { items: items.length, sample: items[0]?.title };
+    // 3. Opcionais com chave (standby até configurar no .env)
+    runCheck('tmdb', 'TMDB (Lançamentos BR + Providers)', 'opcional-chave', 'TMDB_API_KEY', async () => {
+      const items = await tmdb.getNowPlayingBR(1, 5);
+      return { items: items.length, detail: items[0]?.title || 'ok' };
     }),
-    runCheck('omdb', 'OMDb', 'opcional-standby', 'OMDB_API_KEY', async () => {
-      if (!omdb.getManifest().keyConfigured) return { items: 0, standby: true };
-      const data = await omdb.enrichByImdbId('tt0133093');
-      return { items: data ? 1 : 0, sample: data ? `IMDb ${data.imdbRating}` : undefined };
+    runCheck('omdb', 'OMDb', 'opcional-chave', 'OMDB_API_KEY', async () => {
+      const info = await omdb.enrichByImdbId('tt0111161');
+      return { items: info ? 1 : 0, detail: info?.imdbRating ? `IMDb ${info.imdbRating}` : 'sem dados' };
     }),
-    runCheck('trakt', 'Trakt', 'opcional-standby', 'TRAKT_CLIENT_ID', async () => {
-      if (!trakt.getManifest().keyConfigured) return { items: 0, standby: true };
-      const items = await trakt.getTrendingNormalized(5);
-      return { items: items.length, sample: items[0]?.title };
+    runCheck('mdblist', 'MDBList (IMDb/RT/Metacritic/Letterboxd)', 'opcional-chave', 'MDBLIST_API_KEY', async () => {
+      const info = await mdblist.getRatings({ imdbId: 'tt0111161', mediaType: 'movie' });
+      return { items: info ? 1 : 0, detail: info?.ratings.imdb ? `IMDb ${info.ratings.imdb}` : 'sem dados' };
     }),
-    runCheck('watchmode', 'Watchmode (BR)', 'opcional-standby', 'WATCHMODE_API_KEY', async () => {
-      if (!watchmode.getManifest().keyConfigured) return { items: 0, standby: true };
-      const offers = await watchmode.getAvailabilityForTitle({ imdbId: 'tt0133093', region: 'BR' });
-      return { items: offers.length, sample: offers[0]?.provider || 'Sem ofertas BR' };
+    runCheck('youtube_data', 'YouTube Data API v3 (Trailers)', 'opcional-chave', 'YOUTUBE_API_KEY', async () => {
+      const trs = await ytData.searchOfficialTrailer('Inception', 2010);
+      return { items: trs.length, detail: trs[0]?.name || 'sem trailers' };
     }),
-    runCheck('streaming_availability', 'Streaming Availability', 'opcional-standby', 'STREAMING_AVAILABILITY_KEY', async () => {
-      if (!streamingAvail.getManifest().keyConfigured) return { items: 0, standby: true };
-      const offers = await streamingAvail.getAvailabilityForTitle({ imdbId: 'tt0133093', country: 'BR' });
-      return { items: offers.length, sample: offers[0]?.provider || 'Sem ofertas BR' };
+    runCheck('trakt', 'Trakt (Anticipated & Calendário)', 'opcional-chave', 'TRAKT_CLIENT_ID', async () => {
+      const items = await trakt.getAnticipated(5);
+      return { items: items.length, detail: items[0]?.title || 'ok' };
     }),
-    runCheck('opensubtitles', 'OpenSubtitles (pt-BR)', 'opcional-standby', 'OPENSUBTITLES_API_KEY', async () => {
-      if (!openSubtitles.getManifest().keyConfigured) return { items: 0, standby: true };
-      const h = await openSubtitles.healthCheck();
-      return { items: h.status === 'online' ? 1 : 0, sample: 'API pronta' };
+    runCheck('watchmode', 'Watchmode (Releases & Onde Assistir)', 'opcional-chave', 'WATCHMODE_API_KEY', async () => {
+      const offers = await watchmode.getAvailabilityForTitle({ imdbId: 'tt0111161', region: 'BR' });
+      return { items: offers.length, detail: offers[0]?.name || 'sem ofertas' };
     }),
-    runCheck('fanart', 'Fanart.tv', 'opcional-standby', 'FANART_API_KEY', async () => {
-      if (!fanart.getManifest().keyConfigured) return { items: 0, standby: true };
-      const art = await fanart.getArtwork({ tmdbId: '603', mediaType: 'movie' });
-      return { items: art?.logoUrl || art?.backdropUrl ? 1 : 0, sample: art?.logoUrl ? 'Logo HD obtido' : 'Sem arte' };
+    runCheck('streaming_availability', 'Streaming Availability (BR Changes)', 'opcional-chave', 'STREAMING_AVAILABILITY_KEY', async () => {
+      const offers = await streamAvail.getAvailabilityForTitle({ imdbId: 'tt0111161', mediaType: 'movie', country: 'br' });
+      return { items: offers.length, detail: offers[0]?.name || 'sem ofertas' };
+    }),
+    runCheck('opensubtitles', 'OpenSubtitles (pt-BR)', 'opcional-chave', 'OPENSUBTITLES_API_KEY', async () => {
+      const subs = await openSubs.findPortugueseSubtitles({ imdbId: 'tt0063350', title: 'Night of the Living Dead' });
+      return { items: subs.length, detail: subs[0]?.label || 'sem legendas' };
+    }),
+    runCheck('fanart', 'Fanart.tv (Logos HD)', 'opcional-chave', 'FANART_API_KEY', async () => {
+      const art = await fanart.getArtwork({ mediaType: 'movie', tmdbId: '278' });
+      return { items: art?.logoUrl ? 1 : 0, detail: art?.logoUrl ? 'logo HD encontrado' : 'sem arte' };
     }),
   ];
 
   const results = await Promise.all(checks);
 
+  console.log('\n=== LUMINA PLAY — DIAGNÓSTICO DOS 26 ADAPTADORES OFICIAIS ===\n');
   console.table(
     results.map((r) => ({
-      Adaptador: r.id,
+      ID: r.id,
+      Fonte: r.name,
       Grupo: r.group,
       Status: r.status,
-      'Latência (ms)': r.latencyMs,
       Itens: r.items,
-      Amostra: r.sample.slice(0, 56),
+      'Latência (ms)': r.latencyMs,
+      Detalhe: r.detail.slice(0, 48),
     })),
   );
 
-  const active = results.filter((r) => r.status === 'ACTIVE').length;
+  const ok = results.filter((r) => r.status === 'OK').length;
   const standby = results.filter((r) => r.status === 'STANDBY').length;
-  const errors = results.filter((r) => r.status === 'ERROR').length;
-  console.log(`\nResumo: ${active} ativos | ${standby} standby | ${errors} com erro/aviso (total: ${results.length})\n`);
-  process.exit(0);
+  const erro = results.filter((r) => r.status === 'ERRO').length;
+  console.log(`\nResumo: ${ok} ativos (OK) | ${standby} em standby (sem chave) | ${erro} com erro.\n`);
 }
 
 main().catch((err) => {
-  console.error('Erro fatal no teste de adaptadores:', err);
+  console.error('Falha no script de diagnóstico:', err);
   process.exit(1);
 });

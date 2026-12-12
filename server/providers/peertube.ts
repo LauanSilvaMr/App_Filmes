@@ -31,6 +31,7 @@ interface PeerTubeVideo {
   licence?: { id: number; label: string };
   language?: { id: string; label: string };
   privacy?: { id: number; label: string };
+  tags?: string[];
   channel?: { displayName?: string; name?: string };
   account?: { displayName?: string; name?: string };
   files?: {
@@ -74,7 +75,7 @@ export class PeerTubeProvider implements MediaProvider {
   private manifest: ProviderManifest = {
     id: 'peertube',
     name: 'PeerTube Fediverso',
-    description: 'Vídeos independentes, documentários, animações e canais abertos de instâncias PeerTube aprovadas com HLS e legendas.',
+    description: 'Filmes independentes, curtas de ficção e animações de instâncias PeerTube aprovadas com HLS e legendas.',
     version: '1.0.0',
     officialUrl: 'https://joinpeertube.org',
     docsUrl: 'https://docs.joinpeertube.org/api-rest-reference.html',
@@ -86,7 +87,7 @@ export class PeerTubeProvider implements MediaProvider {
     rateLimitPerMinute: 60,
     countries: ['GLOBAL', 'BR', 'FR', 'US'],
     languages: ['en', 'fr', 'pt', 'es'],
-    mediaTypes: ['documentary', 'short', 'movie'],
+    mediaTypes: ['movie', 'short', 'series'],
     supportsDownload: true,
     supportsDirectPlay: true,
     supportsEmbed: true,
@@ -122,6 +123,19 @@ export class PeerTubeProvider implements MediaProvider {
   private mapVideo(host: string, video: PeerTubeVideo): MediaItem | null {
     if (!video.uuid || !video.name) return null;
     if (video.privacy && video.privacy.id !== 1) return null; // public only
+    const categoryId = video.category?.id;
+    const categoryLabel = video.category?.label || 'Filmes';
+    const textBlob = `${video.name} ${categoryLabel} ${(video.tags || []).join(' ')}`.toLowerCase();
+    // Só categorias Filmes (id 2), Animação ou Séries de ficção — descartar documentários, palestras, tutoriais, podcasts e clipes musicais
+    const isCinemaCategory =
+      categoryId === 2 ||
+      /\b(film|films|movie|cinema|animation|animação|series|série|short film|curta|fiction|ficção|sci-?fi|horror|comedy|drama)\b/i.test(textBlob);
+    const isExcluded =
+      /[✯❊★☆▶►]|(\b(documentary|documentaries|document[aá]rio|non-?fiction|n[aã]o-?fic[cç][aã]o|educational|educacional|reportage|reportagem|actuality|lecture|conference|keynote|webinar|tutorial|podcast|vlog|unboxing|gameplay|music video|newsreel|interview|hdrip|camrip|bluray|watch free|full movie free|online\s+free|assistir online|filme completo dublado)\b)|^\s*online\b/i.test(
+        textBlob,
+      );
+    if (!isCinemaCategory || isExcluded) return null;
+
     const hostKey = new URL(host).hostname;
     const thumb = video.previewPath ? `${host}${video.previewPath}` : video.thumbnailPath ? `${host}${video.thumbnailPath}` : undefined;
     const year = video.publishedAt ? parseInt(video.publishedAt.slice(0, 4), 10) : undefined;
@@ -141,7 +155,6 @@ export class PeerTubeProvider implements MediaProvider {
     };
 
     const durationMinutes = video.duration ? Math.max(1, Math.round(video.duration / 60)) : undefined;
-    const categoryLabel = video.category?.label || 'Independente';
     const isTrailer = /\b(trailer|teaser|preview)\b/i.test(video.name);
     const isPt = (video.language?.id || '').toLowerCase().startsWith('pt');
     const contentKind: MediaItem['contentKind'] = isTrailer
@@ -154,7 +167,11 @@ export class PeerTubeProvider implements MediaProvider {
       id: `pt:${hostKey}:${video.uuid}`,
       providerId: this.id,
       providerName: `${this.manifest.name} (${hostKey})`,
-      mediaType: durationMinutes && durationMinutes >= 45 ? 'movie' : durationMinutes && durationMinutes <= 20 ? 'short' : 'documentary',
+      mediaType: /\b(series|série|episode|episódio)\b/i.test(textBlob)
+        ? 'series'
+        : durationMinutes && durationMinutes >= 40
+          ? 'movie'
+          : 'short',
       contentKind,
       title: sanitizeText(video.name, 160),
       originalTitle: sanitizeText(video.name, 160),
@@ -192,9 +209,10 @@ export class PeerTubeProvider implements MediaProvider {
       const start = (safePage - 1) * perInstance;
       const settled = await Promise.allSettled(
         this.instances.map(async (host) => {
+          // categoryOneOf=2 corresponde a "Films" na taxonomia oficial do PeerTube
           const res = await fetchWithResilience<PeerTubeListResponse>(
             this.id,
-            `${host}/api/v1/videos?count=${perInstance}&start=${start}&sort=${sort}&isLocal=true&nsfw=false`,
+            `${host}/api/v1/videos?count=${Math.max(8, perInstance * 2)}&start=${start}&sort=${sort}&categoryOneOf=2&nsfw=false`,
           );
           return (res.data || []).map((v) => this.mapVideo(host, v)).filter((x): x is MediaItem => x !== null);
         }),
@@ -225,7 +243,7 @@ export class PeerTubeProvider implements MediaProvider {
       this.instances.slice(0, 2).map(async (host) => {
         const res = await fetchWithResilience<PeerTubeListResponse>(
           this.id,
-          `${host}/api/v1/search/videos?search=${encodeURIComponent(query)}&count=${Math.ceil(limit / 2)}&nsfw=false`,
+          `${host}/api/v1/search/videos?search=${encodeURIComponent(query)}&count=${Math.max(6, limit)}&categoryOneOf=2&nsfw=false`,
         );
         return (res.data || []).map((v) => this.mapVideo(host, v)).filter((x): x is MediaItem => x !== null);
       }),

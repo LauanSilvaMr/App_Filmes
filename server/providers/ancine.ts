@@ -90,7 +90,7 @@ export class AncineProvider implements MediaProvider {
     rateLimitPerMinute: 20,
     countries: ['BR'],
     languages: ['pt-BR'],
-    mediaTypes: ['movie', 'documentary'],
+    mediaTypes: ['movie'],
     supportsDownload: false,
     supportsDirectPlay: false,
     supportsEmbed: false,
@@ -252,6 +252,9 @@ export class AncineProvider implements MediaProvider {
         const yearMatch = dateRaw.match(/\b(19\d{2}|20\d{2})\b/);
         const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
         const genre = pickField(row, ['genero', 'tipo_obra', 'categoria']) || 'Cinema Brasileiro';
+        if (/\b(document[aá]rio|documentary|n[aã]o[\s-]?fic[cç][aã]o|jornal[ií]stico|reportagem|educacional)\b/i.test(genre)) {
+          continue;
+        }
         const distributor = pickField(row, ['razao_social_distribuidora', 'distribuidora', 'produtora', 'razao_social']);
 
         out.push({

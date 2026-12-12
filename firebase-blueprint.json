@@ -46,7 +46,7 @@
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "mediaKey": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "mediaType": { "type": "string", "enum": ["movie", "series", "anime", "documentary", "short"] },
+        "mediaType": { "type": "string", "enum": ["movie", "series", "anime", "short"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "posterUrl": { "type": "string", "maxLength": 512 },
         "year": { "type": "number" },
@@ -66,7 +66,7 @@
     },
     "PersonalLibrary": {
       "title": "PersonalLibrary",
-      "description": "Private user-isolated personal library connector (Jellyfin, WebDAV, M3U, Direct URL, NASA, Blender Studio).",
+      "description": "Private user-isolated personal library connector (Jellyfin, WebDAV, M3U, Direct URL, S3).",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -114,6 +114,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "title", "body", "category", "read", "createdAt", "updatedAt"]
+    },
+    "WatchAlert": {
+      "title": "WatchAlert",
+      "description": "User subscription to be notified when a movie, series, or anime arrives on official streaming services.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mediaKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mediaType": { "type": "string", "enum": ["movie", "series", "anime", "short"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "posterUrl": { "type": "string", "maxLength": 512 },
+        "year": { "type": "number" },
+        "tmdbId": { "type": "string", "maxLength": 32 },
+        "imdbId": { "type": "string", "maxLength": 32 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 8 },
+        "status": { "type": "string", "enum": ["watching", "pending", "available"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "mediaKey", "mediaType", "title", "region", "status", "createdAt", "updatedAt"]
     },
     "ProviderConfig": {
       "title": "ProviderConfig",
@@ -168,6 +188,10 @@
     "/users/{userId}/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/UserNotification" },
       "description": "User notification history and unread state."
+    },
+    "/users/{userId}/watch_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/WatchAlert" },
+      "description": "User streaming availability alerts for upcoming or theatrical titles."
     },
     "/provider_configs/{providerId}": {
       "schema": { "$ref": "#/entities/ProviderConfig" },

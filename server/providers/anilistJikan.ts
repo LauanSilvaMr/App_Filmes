@@ -489,11 +489,113 @@ export class AniListJikanProvider implements MediaProvider {
             episodeNumber: m.nextAiringEpisode!.episode,
           };
         });
-      globalCache.set(cacheKey, events, 1800);
+      globalCache.set(cacheKey, events, 3600);
       return events;
     } catch {
       return [];
     }
+  }
+
+  /**
+   * Temporada atual em exibição no AniList (com fallback Jikan → Kitsu → Shikimori).
+   */
+  async getCurrentSeason(limit = 18): Promise<MediaItem[]> {
+    return this.getCatalog('season', limit, 1);
+  }
+
+  /**
+   * Próximos episódios de anime hoje / esta semana via AniList airingSchedule.
+   */
+  async getAiringScheduleItems(days = 7, limit = 16): Promise<MediaItem[]> {
+    if (!this.manifest.enabled) return [];
+    const cacheKey = `anilist:airing:${days}:${limit}`;
+    return globalCache.getOrSetSWR(cacheKey, 3600, async () => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const endSec = nowSec + days * 86400;
+      const gql = `
+        query ($start: Int, $end: Int, $perPage: Int) {
+          Page(page: 1, perPage: $perPage) {
+            airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: [TIME]) {
+              airingAt
+              episode
+              media {
+                id
+                idMal
+                title { romaji english native }
+                description(asHtml: false)
+                seasonYear
+                genres
+                averageScore
+                coverImage { extraLarge large }
+                bannerImage
+                siteUrl
+                isAdult
+              }
+            }
+          }
+        }
+      `;
+      try {
+        const res = await fetchWithResilience<{
+          data?: {
+            Page?: {
+              airingSchedules?: {
+                airingAt: number;
+                episode: number;
+                media?: AniListMedia & { isAdult?: boolean };
+              }[];
+            };
+          };
+        }>(this.id, 'https://graphql.anilist.co', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ query: gql, variables: { start: nowSec, end: endSec, perPage: Math.min(30, limit * 2) } }),
+        });
+
+        const schedules = res.data?.Page?.airingSchedules || [];
+        const seen = new Set<number>();
+        const items: MediaItem[] = [];
+        for (const s of schedules) {
+          const m = s.media;
+          if (!m || m.isAdult || seen.has(m.id)) continue;
+          seen.add(m.id);
+          const airDate = new Date(s.airingAt * 1000).toISOString().slice(0, 10);
+          items.push({
+            id: `anilist:${m.id}`,
+            providerId: this.id,
+            providerName: 'AniList',
+            mediaType: 'anime',
+            contentKind: 'episode',
+            title: sanitizeText(m.title.english || m.title.romaji || 'Anime', 150),
+            originalTitle: sanitizeText(m.title.native || m.title.romaji || 'Anime', 150),
+            romanizedTitle: m.title.romaji,
+            synopsis: sanitizeText(m.description || `Episódio ${s.episode} estreia em ${airDate}.`, 350),
+            year: m.seasonYear,
+            releaseDate: airDate,
+            releaseType: 'broadcast',
+            territory: 'GLOBAL',
+            episodeBadge: `Ep. ${String(s.episode).padStart(2, '0')}`,
+            rating: m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : undefined,
+            ratingSource: m.averageScore ? 'AniList' : undefined,
+            genres: (m.genres || ['Anime']).slice(0, 4),
+            languages: ['ja'],
+            posterUrl: m.coverImage?.extraLarge || m.coverImage?.large,
+            backdropUrl: m.bannerImage || m.coverImage?.extraLarge,
+            hasAds: false,
+            isFree: false,
+            isPlayable: false,
+            availability: 'external_platform',
+            externalIds: { anilistId: String(m.id), malId: m.idMal ? String(m.idMal) : undefined },
+            sourceUrl: m.siteUrl,
+            provenance: ['AniList (airingSchedule)'],
+          });
+          if (items.length >= limit) break;
+        }
+        return items;
+      } catch {
+        return [];
+      }
+    });
   }
 
   async healthCheck(): Promise<ProviderHealth> {

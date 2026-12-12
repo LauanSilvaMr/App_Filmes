@@ -461,7 +461,7 @@ export const ProvidersAdminView: React.FC = () => {
       ) : overview ? (
         <div className="space-y-6">
           {/* Expanded Real Catalog KPI Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
             {[
               { label: 'Obras únicas', val: overview.totals.totalUnique, accent: 'text-white' },
               { label: 'Reproduzíveis', val: overview.totals.fullPlayableWorks, accent: 'text-[#25D995]' },
@@ -469,7 +469,6 @@ export const ProvidersAdminView: React.FC = () => {
               { label: 'Filmes', val: overview.totals.movies, accent: 'text-white' },
               { label: 'Séries', val: overview.totals.series, accent: 'text-white' },
               { label: 'Animes', val: overview.totals.animes, accent: 'text-white' },
-              { label: 'Docs', val: overview.totals.documentaries, accent: 'text-white' },
               { label: 'Em breve', val: overview.totals.upcoming, accent: 'text-[#F5B942]' },
             ].map((kpi) => (
               <div key={kpi.label} className="p-4 rounded-xl bg-[#0D1017] border border-[#282E3A] space-y-1">

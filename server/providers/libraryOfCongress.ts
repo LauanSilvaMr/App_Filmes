@@ -108,7 +108,7 @@ export class LibraryOfCongressProvider implements MediaProvider {
     rateLimitPerMinute: 20,
     countries: ['US', 'GLOBAL'],
     languages: ['en'],
-    mediaTypes: ['movie', 'documentary', 'short'],
+    mediaTypes: ['movie', 'short'],
     supportsDownload: true,
     supportsDirectPlay: true,
     supportsEmbed: false,
@@ -154,6 +154,14 @@ export class LibraryOfCongressProvider implements MediaProvider {
   private mapNormalized(item: LocResultItem, extraResources?: LocItemDetailResponse['resources']): NormalizedTitle | null {
     const locId = extractLocId(item.id || item.url);
     if (!locId || !item.title) return null;
+    const textBlob = `${item.title} ${(item.subject || []).join(' ')} ${(item.description || []).join(' ')}`.toLowerCase();
+    if (
+      /\b(documentary|documentaries|document[aá]rio|non-?fiction|educational|educacional|reportage|reportagem|actuality|newsreel|lecture|speech|webcast|symposium|book festival|interview|press conference|collection guide)\b/i.test(
+        textBlob,
+      )
+    ) {
+      return null;
+    }
     const yearMatch = (item.date || '').match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
     const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
     const rawPoster = item.image_url?.find((u) => /^https?:\/\//i.test(u) || u.startsWith('//'));
@@ -167,10 +175,10 @@ export class LibraryOfCongressProvider implements MediaProvider {
       title: sanitizeText(item.title, 160),
       originalTitle: sanitizeText(item.title, 160),
       year,
-      overview: sanitizeText(item.description?.join(' ') || 'Filme histórico do acervo audiovisual aberto da Library of Congress.', 700),
+      overview: sanitizeText(item.description?.join(' ') || 'Filme restaurado da coleção National Screening Room (Library of Congress).', 700),
       poster,
       backdrop: poster,
-      genres: (item.subject || ['Clássico', 'Acervo Histórico']).slice(0, 4).map((g) => sanitizeText(g, 36)),
+      genres: (item.subject || ['National Screening Room', 'Clássico']).slice(0, 4).map((g) => sanitizeText(g, 36)),
       externalIds: { loc: locId },
       streams,
       country: 'US',
@@ -182,16 +190,20 @@ export class LibraryOfCongressProvider implements MediaProvider {
   async getNormalizedCatalog(limit = 16, page = 1, query = ''): Promise<NormalizedTitle[]> {
     if (!this.manifest.enabled) return [];
     const safePage = Math.max(1, Math.min(20, page));
-    const cacheKey = `loc:cat:${query.toLowerCase()}:${limit}:p${safePage}`;
+    const cacheKey = `loc:nsr:${query.toLowerCase()}:${limit}:p${safePage}`;
     return globalCache.getOrSetSWR(cacheKey, this.manifest.cacheTtlSeconds, async () => {
       const params = new URLSearchParams({
         fo: 'json',
-        c: String(Math.min(40, Math.max(8, limit))),
+        c: String(Math.min(40, Math.max(12, limit * 2))),
         sp: String(safePage),
         fa: 'online-format:video',
       });
       if (query.trim()) params.set('q', query.trim());
-      const url = `https://www.loc.gov/film-and-videos/?${params.toString()}`;
+      // Coleção curada National Screening Room (formato film-and-videos)
+      const baseEndpoint = query.trim()
+        ? 'https://www.loc.gov/film-and-videos/'
+        : 'https://www.loc.gov/collections/national-screening-room/';
+      const url = `${baseEndpoint}?${params.toString()}`;
       const res = await fetchWithResilience<LocSearchResponse>(this.id, url, {}, 12000);
       const list = (res.results || [])
         .map((r) => this.mapNormalized(r))

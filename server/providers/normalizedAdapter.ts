@@ -129,6 +129,12 @@ export function normalizedToMediaItem(
   const contentKind: MediaItem['contentKind'] =
     norm.type === 'trailer' ? 'trailer' : 'feature';
 
+  const bestDate =
+    norm.releaseDates?.theatricalBR ||
+    norm.releaseDates?.digitalBR ||
+    norm.releaseDates?.streamingBR ||
+    (norm.year ? `${norm.year}-01-01` : undefined);
+
   return {
     id: norm.id,
     providerId: norm.source,
@@ -139,13 +145,16 @@ export function normalizedToMediaItem(
     originalTitle: norm.originalTitle || norm.title,
     synopsis: norm.overview || `Título catalogado via ${opts.providerName}.`,
     year: norm.year,
-    releaseDate: norm.year ? `${norm.year}-01-01` : undefined,
+    releaseDate: bestDate,
+    releaseDates: norm.releaseDates,
     releaseType: opts.releaseType || (norm.type === 'trailer' ? 'digital' : 'archive'),
     territory: opts.territory || (norm.country === 'BR' ? 'BR' : 'GLOBAL'),
     addedAt: norm.updatedAt,
     lastVerifiedAt: norm.updatedAt,
-    rating: norm.rating,
-    ratingSource: norm.rating ? opts.providerName : undefined,
+    rating: norm.rating ?? norm.ratings?.imdb,
+    ratingSource: norm.rating ? opts.providerName : norm.ratings?.imdb ? 'IMDb' : undefined,
+    ratings: norm.ratings,
+    watchProviders: norm.watchProviders,
     genres: norm.genres.length > 0 ? norm.genres.slice(0, 5) : [opts.providerName],
     languages: norm.languages && norm.languages.length > 0 ? norm.languages : ['en'],
     hasPortugueseAudio: hasPt,
@@ -169,21 +178,24 @@ export function normalizedToMediaItem(
       imdbId: norm.externalIds.imdb,
       tmdbId: norm.externalIds.tmdb,
       tvmazeId: norm.externalIds.tvmaze,
+      traktId: norm.externalIds.trakt,
+      simklId: norm.externalIds.simkl,
       anilistId: norm.externalIds.anilist,
       malId: norm.externalIds.mal,
       kitsuId: norm.externalIds.kitsu,
       shikimoriId: norm.externalIds.shikimori,
       locId: norm.externalIds.loc,
-      dailymotionId: norm.externalIds.dailymotion,
+      europeanaId: norm.externalIds.europeana,
+      vimeoId: norm.externalIds.vimeo,
       wikidataId: norm.externalIds.wikidata,
       ancineId: norm.externalIds.ancine,
-      iptvChannelId: norm.externalIds.iptv,
     },
     license: opts.license,
     sourceUrl: opts.sourceUrl,
     provenance: [opts.providerName],
-    liveLabels: norm.labels,
     publicDomainVerified: opts.publicDomainVerified,
+    leavingDate: norm.leavingDate,
+    leavingService: norm.leavingService,
   };
 }
 

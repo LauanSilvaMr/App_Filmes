@@ -79,7 +79,7 @@ function parseLicense(meta: { licenseurl?: string; rights?: string; collection?:
     licUrl.includes('publicdomain') ||
     licUrl.includes('/zero/') ||
     rights.includes('public domain') ||
-    cols.some((c) => c.includes('public_domain') || c.includes('feature_films') || c.includes('silent_films') || c.includes('classic_tv') || c.includes('animationandcartoons') || c.includes('prelinger'));
+    cols.some((c) => c.includes('public_domain') || c.includes('feature_films') || c.includes('silent_films') || c.includes('classic_tv') || c.includes('animationandcartoons') || c.includes('sci_fi_horror') || c.includes('film_noir'));
 
   const isCC = licUrl.includes('creativecommons.org/licenses/');
   const verified = isPublicDomain || isCC;
@@ -107,7 +107,6 @@ function parseLicense(meta: { licenseurl?: string; rights?: string; collection?:
 
 function inferMediaType(cols: string[], subjects: string[]): MediaType {
   const joined = [...cols, ...subjects].join(' ').toLowerCase();
-  if (joined.includes('documentar') || joined.includes('prelinger') || joined.includes('educational')) return 'documentary';
   if (joined.includes('short') || joined.includes('cartoon') || joined.includes('animation')) return 'short';
   if (joined.includes('television') || joined.includes('classic_tv')) return 'series';
   return 'movie';
@@ -116,17 +115,21 @@ function inferMediaType(cols: string[], subjects: string[]): MediaType {
 function parseGenres(subjects: string[], cols: string[]): string[] {
   const genres = new Set<string>();
   const combined = [...subjects, ...cols].join(' ').toLowerCase();
-  if (combined.includes('sci-fi') || combined.includes('science fiction')) genres.add('Ficção Científica');
+  if (combined.includes('sci-fi') || combined.includes('science fiction')) genres.add('Ficção científica');
   if (combined.includes('horror') || combined.includes('terror')) genres.add('Terror');
-  if (combined.includes('noir') || combined.includes('thriller') || combined.includes('mystery') || combined.includes('crime')) genres.add('Suspense');
+  if (combined.includes('noir') || combined.includes('thriller') || combined.includes('mystery')) genres.add('Suspense');
+  if (combined.includes('crime')) genres.add('Crime');
   if (combined.includes('comedy')) genres.add('Comédia');
   if (combined.includes('drama')) genres.add('Drama');
-  if (combined.includes('documentary') || combined.includes('history')) genres.add('Documentário');
   if (combined.includes('animation') || combined.includes('cartoon')) genres.add('Animação');
-  if (combined.includes('action') || combined.includes('adventure') || combined.includes('western')) genres.add('Ação e Aventura');
+  if (combined.includes('western')) genres.add('Faroeste');
+  if (combined.includes('action')) genres.add('Ação');
+  if (combined.includes('adventure')) genres.add('Aventura');
+  if (combined.includes('fantasy')) genres.add('Fantasia');
+  if (combined.includes('musical')) genres.add('Musical');
+  if (combined.includes('war')) genres.add('Guerra');
   if (combined.includes('romance')) genres.add('Romance');
-  if (combined.includes('silent') || combined.includes('classic') || combined.includes('feature_films')) genres.add('Clássicos');
-  if (genres.size === 0) genres.add('Cinema Independente');
+  if (genres.size === 0) genres.add('Drama');
   return Array.from(genres).slice(0, 4);
 }
 
@@ -152,7 +155,7 @@ export class InternetArchiveProvider implements MediaProvider {
   private manifest: ProviderManifest = {
     id: 'internet_archive',
     name: 'Internet Archive',
-    description: 'Filmes em domínio público, clássicos restaurados, cinema independente, animações e documentários históricos com reprodução direta autorizada.',
+    description: 'Filmes de ficção em domínio público, clássicos restaurados, séries clássicas e animações com reprodução direta autorizada.',
     version: '1.0.0',
     officialUrl: 'https://archive.org',
     docsUrl: 'https://archive.org/developers/',
@@ -164,7 +167,7 @@ export class InternetArchiveProvider implements MediaProvider {
     rateLimitPerMinute: 60,
     countries: ['GLOBAL', 'BR'],
     languages: ['en', 'pt', 'es', 'fr', 'de'],
-    mediaTypes: ['movie', 'documentary', 'short', 'series'],
+    mediaTypes: ['movie', 'short', 'series'],
     supportsDownload: true,
     supportsDirectPlay: true,
     supportsEmbed: true,
@@ -197,7 +200,25 @@ export class InternetArchiveProvider implements MediaProvider {
     if (!doc.identifier || !doc.title) return null;
     const cols = asArray(doc.collection);
     const subjects = asArray(doc.subject);
-    if (cols.some((c) => c.toLowerCase().includes('inlibrary') || c.toLowerCase().includes('printdisabled'))) {
+    if (
+      cols.some(
+        (c) =>
+          c.toLowerCase().includes('inlibrary') ||
+          c.toLowerCase().includes('printdisabled') ||
+          c.toLowerCase().includes('newsandpublicaffairs') ||
+          c.toLowerCase().includes('documentaryfilms') ||
+          c.toLowerCase().includes('prelinger'),
+      )
+    ) {
+      return null;
+    }
+    // Descartar documentários, filmes educacionais, cinejornais, palestras, comerciais e clipes soltos
+    const textBlob = `${doc.title} ${subjects.join(' ')} ${cols.join(' ')}`.toLowerCase();
+    if (
+      /\b(documentary|documentaries|document[aá]rio|non-?fiction|educational|educacional|prelinger|newsreel|universal newsreel|pathe news|lecture|keynote|sermon|webinar|conference talk|press conference|reportage|reportagem|actuality|commercials|tv commercial|music video|home movies)\b/i.test(
+        textBlob,
+      )
+    ) {
       return null;
     }
     const license = parseLicense(doc);
@@ -282,31 +303,29 @@ export class InternetArchiveProvider implements MediaProvider {
   }
 
   async getTrending(limit = 20, page = 1): Promise<MediaItem[]> {
-    const q = 'mediatype:movies AND (collection:feature_films OR collection:sci_fi_horror OR collection:film_noir) AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+    const q = 'mediatype:movies AND (collection:feature_films OR collection:sci_fi_horror OR collection:film_noir OR collection:classic_tv OR collection:animationandcartoons) AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -collection:prelinger AND -subject:newsreel AND -subject:documentary';
     return this.queryArchive(q, limit, 'downloads desc', page);
   }
 
   async getCatalog(category = 'classics', limit = 20, page = 1): Promise<MediaItem[]> {
-    let q = 'mediatype:movies AND collection:feature_films AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+    let q = 'mediatype:movies AND (collection:feature_films OR collection:sci_fi_horror OR collection:film_noir) AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -collection:prelinger AND -subject:newsreel AND -subject:documentary';
     let sort = 'downloads desc';
-    if (category === 'documentaries') {
-      q = 'mediatype:movies AND (collection:documentaryfilms OR subject:documentary) AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
-    } else if (category === 'animation') {
-      q = 'mediatype:movies AND collection:animationandcartoons AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+    if (category === 'animation') {
+      q = 'mediatype:movies AND collection:animationandcartoons AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -subject:documentary';
     } else if (category === 'blender_open') {
       q = 'identifier:(BigBuckBunny_328 OR Sintel OR Tears-of-Steel OR ElephantsDream OR CosmosLaundromatFirstCycle OR Spring_2019_Blender_Open_Movie)';
     } else if (category === 'scifi') {
-      q = 'mediatype:movies AND collection:sci_fi_horror AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+      q = 'mediatype:movies AND collection:sci_fi_horror AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -subject:documentary';
     } else if (category === 'noir') {
-      q = 'mediatype:movies AND collection:film_noir AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+      q = 'mediatype:movies AND collection:film_noir AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -subject:documentary';
     } else if (category === 'shorts') {
-      q = 'mediatype:movies AND (collection:short_films OR collection:prelinger) AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+      q = 'mediatype:movies AND (collection:short_films OR collection:animationandcartoons) AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -collection:prelinger AND -subject:newsreel AND -subject:documentary';
     } else if (category === 'classic_tv') {
-      q = 'mediatype:movies AND collection:classic_tv AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+      q = 'mediatype:movies AND collection:classic_tv AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -subject:documentary';
     } else if (category === 'brazilian' || category === 'portuguese') {
-      q = 'mediatype:movies AND (language:por OR language:Portuguese OR subject:Brazil OR subject:Brasil OR title:Brasil) AND (collection:feature_films OR collection:documentaryfilms OR collection:prelinger OR collection:animationandcartoons OR licenseurl:creativecommons* OR licenseurl:*publicdomain*) AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+      q = 'mediatype:movies AND (language:por OR language:Portuguese OR subject:Brazil OR subject:Brasil OR title:Brasil) AND (collection:feature_films OR collection:animationandcartoons OR collection:classic_tv) AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -subject:documentary';
     } else if (category === 'recent_added') {
-      q = 'mediatype:movies AND (collection:feature_films OR collection:documentaryfilms OR collection:classic_tv) AND format:(MPEG4 OR h.264) AND -collection:inlibrary';
+      q = 'mediatype:movies AND (collection:feature_films OR collection:classic_tv OR collection:animationandcartoons) AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -subject:newsreel AND -subject:documentary';
       sort = 'addeddate desc';
     }
     return this.queryArchive(q, limit, sort, page);
@@ -315,7 +334,7 @@ export class InternetArchiveProvider implements MediaProvider {
   async search(query: string, limit = 16, page = 1): Promise<MediaItem[]> {
     const safe = query.replace(/["'()[\]{}:\\]/g, ' ').trim();
     if (!safe) return [];
-    const q = `mediatype:movies AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND (title:(${safe}) OR subject:(${safe}) OR creator:(${safe}))`;
+    const q = `mediatype:movies AND (collection:feature_films OR collection:classic_tv OR collection:animationandcartoons OR collection:sci_fi_horror OR collection:film_noir OR collection:short_films) AND format:(MPEG4 OR h.264) AND -collection:inlibrary AND -collection:documentaryfilms AND -collection:prelinger AND -subject:documentary AND (title:(${safe}) OR subject:(${safe}) OR creator:(${safe}))`;
     return this.queryArchive(q, limit, 'downloads desc', page);
   }
 

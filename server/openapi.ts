@@ -4,15 +4,15 @@ export const openApiSpec = {
     title: 'LUMINA PLAY API v1',
     version: '1.0.0',
     description:
-      'API REST modular da plataforma LUMINA PLAY — agregação de provedores audiovisuais reais (Internet Archive, Wikimedia Commons, PeerTube, NASA, TVMaze, AniList/Jikan, TMDB/OMDb), Source Resolver, recomendações locais, bibliotecas pessoais Jellyfin/M3U e Watch Party.',
+      'API REST modular da plataforma LUMINA PLAY — filmes, séries e animes de ficção com vídeo completo legal (Internet Archive, Library of Congress, PeerTube, Europeana, Vimeo CC), catálogo e lançamentos (TMDB, Trakt, Simkl, TVMaze, AniList/Jikan, Cinemeta, Ancine), Source Resolver, bibliotecas pessoais Jellyfin/M3U e Watch Party.',
   },
   servers: [{ url: '/api/v1' }],
   paths: {
     '/health': { get: { summary: 'Status de saúde da API e memória do servidor', responses: { '200': { description: 'OK' } } } },
-    '/home': { get: { summary: 'Feed dinâmico da tela inicial com hero e carrosséis deduplicados', responses: { '200': { description: 'Feed da home' } } } },
+    '/home': { get: { summary: 'Feed dinâmico da tela inicial com hero e 15 carrosséis de ficção deduplicados', responses: { '200': { description: 'Feed da home' } } } },
     '/catalog/{category}': {
       get: {
-        summary: 'Catálogo por categoria (movies, series, animes, documentaries, playable)',
+        summary: 'Catálogo por categoria (movies, series, animes, playable)',
         parameters: [{ name: 'category', in: 'path', required: true, schema: { type: 'string' } }],
         responses: { '200': { description: 'Lista de itens' } },
       },
@@ -42,7 +42,7 @@ export const openApiSpec = {
     '/recommendations': {
       post: { summary: 'Motor de recomendações algorítmico local (Surpreenda-me e por humor/tempo)', responses: { '200': { description: 'Sugestões compatíveis' } } },
     },
-    '/calendar': { get: { summary: 'Calendário de lançamentos e episódios (TVMaze + AniList)', responses: { '200': { description: 'Eventos' } } } },
+    '/calendar': { get: { summary: 'Calendário de lançamentos e episódios (TVMaze + AniList + Simkl + Trakt)', responses: { '200': { description: 'Eventos' } } } },
     '/providers': { get: { summary: 'Central de provedores, manifestos, latência e estado', responses: { '200': { description: 'Lista de provedores' } } } },
     '/providers/{id}/test': { post: { summary: 'Executa healthCheck em tempo real em um provedor', responses: { '200': { description: 'Status atualizado' } } } },
     '/libraries/jellyfin/test': { post: { summary: 'Testa conexão com servidor pessoal Jellyfin', responses: { '200': { description: 'Bibliotecas descobertas' } } } },

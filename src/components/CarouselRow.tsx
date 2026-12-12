@@ -39,17 +39,17 @@ export const CarouselRow: React.FC<CarouselRowProps> = ({
   };
 
   return (
-    <section className="space-y-3.5">
-      <div className="flex flex-wrap items-end justify-between gap-3 px-5 sm:px-10">
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 px-4 sm:px-8">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-white tracking-tight truncate">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-50 tracking-tight truncate">
               {title}
             </h2>
             {headerExtra}
           </div>
           {subtitle && (
-            <p className="text-xs sm:text-[13px] text-[#777F91] mt-0.5 truncate">{subtitle}</p>
+            <p className="text-xs sm:text-[13px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">{subtitle}</p>
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -57,7 +57,7 @@ export const CarouselRow: React.FC<CarouselRowProps> = ({
             <button
               type="button"
               onClick={onViewAll}
-              className="px-3 py-1.5 rounded-lg bg-[#141821] border border-[#282E3A] hover:border-[#7755FF] text-xs font-medium text-[#A58AFF] hover:text-white transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-[#006FEE] text-xs font-medium text-[#006FEE] dark:text-[#60A5FA] transition-colors cursor-pointer whitespace-nowrap tabular-nums"
             >
               Ver todos ({totalAvailable || items.length})
             </button>
@@ -67,7 +67,7 @@ export const CarouselRow: React.FC<CarouselRowProps> = ({
               type="button"
               aria-label={`Rolar ${title} para esquerda`}
               onClick={() => scrollByDir(-1)}
-              className="w-8 h-8 rounded-lg bg-[#141821] border border-[#282E3A] text-[#A8ADBD] hover:text-white hover:border-[#7755FF] inline-flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-[#006FEE] dark:hover:text-white hover:border-[#006FEE] inline-flex items-center justify-center transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -75,7 +75,7 @@ export const CarouselRow: React.FC<CarouselRowProps> = ({
               type="button"
               aria-label={`Rolar ${title} para direita`}
               onClick={() => scrollByDir(1)}
-              className="w-8 h-8 rounded-lg bg-[#141821] border border-[#282E3A] text-[#A8ADBD] hover:text-white hover:border-[#7755FF] inline-flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-[#006FEE] dark:hover:text-white hover:border-[#006FEE] inline-flex items-center justify-center transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -85,7 +85,7 @@ export const CarouselRow: React.FC<CarouselRowProps> = ({
 
       <div
         ref={scrollerRef}
-        className="flex gap-4 overflow-x-auto no-scrollbar px-5 sm:px-10 py-2 scroll-smooth"
+        className="flex gap-4 overflow-x-auto no-scrollbar px-4 sm:px-8 py-1.5 scroll-smooth"
       >
         {items.map((item, idx) => (
           <MediaCard

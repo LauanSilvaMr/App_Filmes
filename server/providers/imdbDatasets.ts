@@ -82,6 +82,7 @@ export class ImdbDatasetsProvider implements MediaProvider {
       const raw = JSON.parse(fs.readFileSync(IMDB_INDEX_FILE, 'utf8')) as ImdbDatasetCacheFile;
       if (Array.isArray(raw.titles)) {
         for (const t of raw.titles) {
+          if (t.genres.some((g) => /^(documentary|news|reality-tv|talk-show|game-show|sport)$/i.test(g))) continue;
           this.titles.set(t.tconst, t);
         }
         this.lastImportedAt = raw.updatedAt || null;
@@ -229,6 +230,7 @@ export class ImdbDatasetsProvider implements MediaProvider {
           const startYear = cols[5] && cols[5] !== '\\N' ? parseInt(cols[5], 10) : undefined;
           const runtime = cols[7] && cols[7] !== '\\N' ? parseInt(cols[7], 10) : undefined;
           const genres = cols[8] && cols[8] !== '\\N' ? cols[8].split(',').filter(Boolean) : [];
+          if (genres.some((g) => /^(documentary|news|reality-tv|talk-show|game-show|sport)$/i.test(g))) return;
           matched.set(tconst, {
             tconst,
             titleType,

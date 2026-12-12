@@ -22,9 +22,23 @@ function normalizeKey(str: string): string {
     .trim();
 }
 
+const NON_FICTION_GENRE_RE =
+  /^(document[aá]rio|documentary|news|jornalismo|reality[\s-]?tv|reality|talk[\s-]?show|educational|educacional|non[\s-]?fiction|n[aã]o[\s-]?fic[cç][aã]o|reportagem|reportage|newsreel|actuality)$/i;
+
+export function isNonFictionItem(item: Partial<MediaItem>): boolean {
+  if (!item) return true;
+  const rawType = item.mediaType as string | undefined;
+  const rawKind = item.contentKind as string | undefined;
+  if (rawType === 'documentary' || rawKind === 'scientific') return true;
+  if (Array.isArray(item.genres) && item.genres.some((g) => NON_FICTION_GENRE_RE.test(g.trim()))) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Computes a deterministic deduplication key across providers using:
- * 1) Cross-provider external IDs (IMDb, TMDB, TVMaze, AniList, MAL, Archive, PeerTube, NASA, Wikimedia)
+ * 1) Cross-provider external IDs (IMDb, TMDB, TVMaze, Trakt, Simkl, AniList, MAL, Kitsu, Archive, LoC, Europeana, Vimeo, PeerTube)
  * 2) Normalized (mediaType + originalTitle/title + year + episodeBadge) — prevents merging remakes or distinct episodes
  */
 export function buildDedupKey(item: MediaItem): string {
@@ -35,19 +49,19 @@ export function buildDedupKey(item: MediaItem): string {
   if (item.externalIds.imdbId) return `imdb:${item.externalIds.imdbId}:${item.mediaType}`;
   if (item.externalIds.tmdbId) return `tmdb:${item.externalIds.tmdbId}:${item.mediaType}`;
   if (item.externalIds.tvmazeId) return `tvmaze:${item.externalIds.tvmazeId}`;
+  if (item.externalIds.traktId) return `trakt:${item.externalIds.traktId}:${item.mediaType}`;
+  if (item.externalIds.simklId) return `simkl:${item.externalIds.simklId}:${item.mediaType}`;
   if (item.externalIds.anilistId) return `anilist:${item.externalIds.anilistId}`;
   if (item.externalIds.malId) return `mal:${item.externalIds.malId}`;
   if (item.externalIds.kitsuId) return `kitsu:${item.externalIds.kitsuId}`;
   if (item.externalIds.shikimoriId) return `shiki:${item.externalIds.shikimoriId}`;
   if (item.externalIds.locId) return `loc:${item.externalIds.locId}`;
-  if (item.externalIds.dailymotionId) return `dm:${item.externalIds.dailymotionId}`;
+  if (item.externalIds.europeanaId) return `eur:${item.externalIds.europeanaId}`;
+  if (item.externalIds.vimeoId) return `vimeo:${item.externalIds.vimeoId}`;
   if (item.externalIds.wikidataId) return `wd:${item.externalIds.wikidataId}`;
   if (item.externalIds.ancineId) return `ancine:${item.externalIds.ancineId}`;
-  if (item.externalIds.iptvChannelId) return `iptv:${item.externalIds.iptvChannelId}`;
   if (item.externalIds.archiveId) return `ia:${item.externalIds.archiveId}`;
   if (item.externalIds.peertubeUuid) return `pt:${item.externalIds.peertubeHost || ''}:${item.externalIds.peertubeUuid}`;
-  if (item.externalIds.nasaId) return `nasa:${item.externalIds.nasaId}`;
-  if (item.externalIds.wikimediaTitle) return `wm:${item.externalIds.wikimediaTitle}`;
 
   const normTitle = normalizeKey(item.originalTitle || item.title);
   return `fuzzy:${item.mediaType}:${normTitle}:${item.year || 'na'}`;
@@ -71,10 +85,15 @@ function mergeItems(existing: MediaItem, incoming: MediaItem): MediaItem {
     ].filter(Boolean)),
   ).slice(0, 6);
 
+  const mergedWatchProviders = [...(primary.watchProviders || []), ...(secondary.watchProviders || [])];
+  const dedupProviders = mergedWatchProviders.filter(
+    (wp, idx, arr) =>
+      arr.findIndex((o) => o.name.toLowerCase() === wp.name.toLowerCase() && o.type === wp.type) === idx,
+  );
+
   return {
     ...secondary,
     ...primary,
-    // Keep original inclusion date for "Chegaram ao Lumina" ordering
     addedAt: existing.addedAt || incoming.addedAt || new Date().toISOString(),
     lastVerifiedAt: incoming.lastVerifiedAt || existing.lastVerifiedAt || new Date().toISOString(),
     synopsis: primary.synopsis && primary.synopsis.length >= (secondary.synopsis?.length || 0) ? primary.synopsis : secondary.synopsis,
@@ -85,7 +104,16 @@ function mergeItems(existing: MediaItem, incoming: MediaItem): MediaItem {
     bannerUrl: primary.bannerUrl || secondary.bannerUrl,
     rating: primary.rating ?? secondary.rating,
     ratingSource: primary.rating ? primary.ratingSource : secondary.ratingSource,
+    ratings:
+      primary.ratings || secondary.ratings
+        ? { ...(secondary.ratings || {}), ...(primary.ratings || {}) }
+        : undefined,
     releaseDate: primary.releaseDate || secondary.releaseDate,
+    releaseDates:
+      primary.releaseDates || secondary.releaseDates
+        ? { ...(secondary.releaseDates || {}), ...(primary.releaseDates || {}) }
+        : undefined,
+    watchProviders: dedupProviders.length > 0 ? dedupProviders : undefined,
     releaseType: primary.releaseType || secondary.releaseType,
     territory: primary.territory || secondary.territory,
     durationMinutes: primary.durationMinutes || secondary.durationMinutes,
@@ -117,9 +145,14 @@ class CatalogStore {
   private syncStates = new Map<string, ProviderSyncState>();
   private dirty = false;
   private flushTimer: NodeJS.Timeout | null = null;
+  private externalIdEnricher: ((item: MediaItem) => MediaItem) | null = null;
 
   constructor() {
     this.loadFromDisk();
+  }
+
+  setExternalIdEnricher(fn: (item: MediaItem) => MediaItem): void {
+    this.externalIdEnricher = fn;
   }
 
   private loadFromDisk(): void {
@@ -129,6 +162,7 @@ class CatalogStore {
       const parsed = JSON.parse(raw) as PersistedCatalogFile;
       if (Array.isArray(parsed.items)) {
         for (const item of parsed.items) {
+          if (isNonFictionItem(item)) continue;
           const dk = buildDedupKey(item);
           this.byDedupKey.set(dk, item);
           this.byId.set(item.id, dk);
@@ -136,6 +170,7 @@ class CatalogStore {
       }
       if (Array.isArray(parsed.recentEpisodes)) {
         for (const ep of parsed.recentEpisodes) {
+          if (isNonFictionItem(ep)) continue;
           this.recentEpisodes.set(ep.id, ep);
         }
       }
@@ -187,10 +222,12 @@ class CatalogStore {
 
     for (const raw of items) {
       if (!raw || !raw.id || !raw.title) continue;
+      if (isNonFictionItem(raw)) continue;
+      const enriched = this.externalIdEnricher ? this.externalIdEnricher(raw) : raw;
       const item: MediaItem = {
-        ...raw,
-        addedAt: raw.addedAt || nowIso,
-        lastVerifiedAt: raw.lastVerifiedAt || nowIso,
+        ...enriched,
+        addedAt: enriched.addedAt || nowIso,
+        lastVerifiedAt: enriched.lastVerifiedAt || nowIso,
       };
       const existingKeyById = this.byId.get(item.id);
       const dk = existingKeyById || buildDedupKey(item);
@@ -219,7 +256,7 @@ class CatalogStore {
     let added = 0;
     const nowIso = new Date().toISOString();
     for (const ep of episodes) {
-      if (!ep.id) continue;
+      if (!ep.id || isNonFictionItem(ep)) continue;
       const prev = this.recentEpisodes.get(ep.id);
       this.recentEpisodes.set(ep.id, {
         ...prev,
@@ -288,7 +325,6 @@ class CatalogStore {
     let movies = 0;
     let series = 0;
     let animes = 0;
-    let documentaries = 0;
     let shorts = 0;
     let playable = 0;
     let fullPlayableWorks = 0;
@@ -306,7 +342,6 @@ class CatalogStore {
       if (it.mediaType === 'movie') movies++;
       else if (it.mediaType === 'series') series++;
       else if (it.mediaType === 'anime') animes++;
-      else if (it.mediaType === 'documentary') documentaries++;
       else if (it.mediaType === 'short') shorts++;
 
       if (it.isPlayable) {
@@ -328,7 +363,6 @@ class CatalogStore {
       movies,
       series,
       animes,
-      documentaries,
       shorts,
       episodes: episodes.length,
       playable,

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
 import { z } from 'zod';
+import { alertsStore } from './server/lib/alertsStore.ts';
 import { validateExternalUrl } from './server/lib/ssrf.ts';
 import { openApiSpec, renderSwaggerHtml } from './server/openapi.ts';
 import { DEFAULT_SOURCE_WEIGHTS, providerEngine } from './server/providers/engine.ts';
@@ -101,113 +102,68 @@ async function startServer() {
     res.json(providerEngine.getSourcesHealth());
   });
 
-  // Live TV (iptv-org HLS catalog filtered by country/category/language, default BR)
-  api.get('/live', async (req, res) => {
+  // Módulo Lançamentos (9 seções sempre atualizadas, cache 1h)
+  api.get('/releases', async (req, res) => {
     try {
-      const country = typeof req.query.country === 'string' && req.query.country.trim() ? req.query.country.trim().toUpperCase().slice(0, 6) : 'BR';
-      const category = typeof req.query.category === 'string' ? req.query.category.trim().slice(0, 40) : undefined;
-      const language = typeof req.query.language === 'string' ? req.query.language.trim().slice(0, 16) : undefined;
-      const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : undefined;
-      const limit = req.query.limit ? Number(req.query.limit) : 80;
-      const data = await providerEngine.getLiveChannels({
-        country,
-        category,
-        language,
-        q,
-        limit: Number.isFinite(limit) ? limit : 80,
-      });
+      const region = typeof req.query.region === 'string' && req.query.region.trim()
+        ? req.query.region.trim().toUpperCase().slice(0, 4)
+        : 'BR';
+      const data = await providerEngine.getReleasesFeed(region);
       res.json(data);
     } catch (err: unknown) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Erro ao carregar canais ao vivo.' });
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Erro ao carregar módulo de lançamentos.' });
     }
   });
 
-  // Safe HLS Header Proxy for iptv-org streams requiring Referer / User-Agent (strictly SSRF-guarded)
-  api.get('/live/proxy', async (req, res) => {
-    const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
-    const ref = typeof req.query.ref === 'string' ? req.query.ref.slice(0, 300) : undefined;
-    const ua = typeof req.query.ua === 'string' ? req.query.ua.slice(0, 200) : undefined;
+  // Alertas "Me avise quando chegar ao streaming" (persistência local + verificação no job diário)
+  api.get('/alerts', (_req, res) => {
+    res.json({ alerts: alertsStore.listAlerts() });
+  });
 
-    const ssrf = validateExternalUrl(rawUrl);
-    if (!ssrf.valid || !ssrf.url) {
-      res.status(400).send('URL de transmissão inválida ou bloqueada.');
+  const createAlertSchema = z.object({
+    mediaId: z.string().min(2).max(180),
+    title: z.string().min(1).max(180),
+    mediaType: z.enum(['movie', 'series', 'anime', 'short', 'trailer']),
+    posterUrl: z.string().url().max(500).optional(),
+    year: z.number().int().min(1890).max(2100).optional(),
+    externalIds: z
+      .object({
+        tmdbId: z.string().max(40).optional(),
+        imdbId: z.string().max(40).optional(),
+        traktId: z.string().max(40).optional(),
+        simklId: z.string().max(40).optional(),
+        anilistId: z.string().max(40).optional(),
+      })
+      .optional(),
+    region: z.string().min(2).max(4).optional(),
+  });
+
+  api.post('/alerts', (req, res) => {
+    const parsed = createAlertSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Dados do alerta inválidos.' });
       return;
     }
+    const alert = alertsStore.addAlert(parsed.data);
+    res.status(201).json({ alert });
+  });
 
-    const headers: Record<string, string> = {
-      'User-Agent': ua || 'LuminaPlay/2.0 (Live HLS Player)',
-    };
-    if (ref) {
-      const refCheck = validateExternalUrl(ref);
-      if (refCheck.valid && refCheck.url) {
-        headers.Referer = refCheck.url.toString();
-      }
+  api.delete('/alerts/:id', (req, res) => {
+    const id = decodeURIComponent(req.params.id);
+    const removed = alertsStore.removeAlert(id);
+    if (!removed) {
+      res.status(404).json({ error: 'Alerta não encontrado.' });
+      return;
     }
+    res.json({ ok: true });
+  });
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+  api.post('/alerts/check', async (_req, res) => {
     try {
-      const upstream = await fetch(ssrf.url.toString(), {
-        headers,
-        redirect: 'follow',
-        signal: controller.signal,
-      });
-      if (!upstream.ok) {
-        res.status(upstream.status).send('Stream ao vivo indisponível no momento.');
-        return;
-      }
-
-      const ct = (upstream.headers.get('content-type') || '').toLowerCase();
-      const isPlaylist =
-        ct.includes('mpegurl') ||
-        ssrf.url.pathname.toLowerCase().endsWith('.m3u8') ||
-        ssrf.url.pathname.toLowerCase().endsWith('.m3u');
-
-      if (isPlaylist) {
-        const text = await upstream.text();
-        const base = new URL(upstream.url || ssrf.url.toString());
-        const rewritten = text
-          .split(/\r?\n/)
-          .map((line) => {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) {
-              return line.replace(/URI="([^"]+)"/gi, (_m, uri: string) => {
-                try {
-                  const abs = new URL(uri, base).toString();
-                  const qs = new URLSearchParams({ url: abs });
-                  if (ref) qs.set('ref', ref);
-                  if (ua) qs.set('ua', ua);
-                  return `URI="/api/v1/live/proxy?${qs.toString()}"`;
-                } catch {
-                  return `URI="${uri}"`;
-                }
-              });
-            }
-            try {
-              const abs = new URL(trimmed, base).toString();
-              const qs = new URLSearchParams({ url: abs });
-              if (ref) qs.set('ref', ref);
-              if (ua) qs.set('ua', ua);
-              return `/api/v1/live/proxy?${qs.toString()}`;
-            } catch {
-              return line;
-            }
-          })
-          .join('\n');
-
-        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache');
-        res.send(rewritten);
-        return;
-      }
-
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp2t');
-      res.send(buf);
-    } catch {
-      res.status(502).send('Falha ao conectar ao canal ao vivo.');
-    } finally {
-      clearTimeout(timer);
+      const report = await providerEngine.checkStreamingAlerts();
+      res.json({ ok: true, ...report, alerts: alertsStore.listAlerts() });
+    } catch (err: unknown) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Erro ao verificar alertas de streaming.' });
     }
   });
 
@@ -277,13 +233,13 @@ async function startServer() {
   api.get('/catalog/:category', async (req, res) => {
     try {
       const cat = req.params.category;
-      if (!['movies', 'series', 'animes', 'documentaries', 'playable'].includes(cat)) {
+      if (!['movies', 'series', 'animes', 'playable'].includes(cat)) {
         res.status(400).json({ error: 'Categoria inválida.' });
         return;
       }
       const subfilter = typeof req.query.sub === 'string' ? req.query.sub : undefined;
       const items = await providerEngine.getCategoryCatalog(
-        cat as 'movies' | 'series' | 'animes' | 'documentaries' | 'playable',
+        cat as 'movies' | 'series' | 'animes' | 'playable',
         subfilter,
       );
       res.json({ items, total: items.length });
@@ -326,8 +282,8 @@ async function startServer() {
 
       const result = await providerEngine.search({
         query: q,
-        mediaType: ['movie', 'series', 'anime', 'documentary', 'short', 'all'].includes(mediaType)
-          ? (mediaType as 'movie' | 'series' | 'anime' | 'documentary' | 'short' | 'all')
+        mediaType: ['movie', 'series', 'anime', 'short', 'all'].includes(mediaType)
+          ? (mediaType as 'movie' | 'series' | 'anime' | 'short' | 'all')
           : 'all',
         genre,
         language,
@@ -405,12 +361,11 @@ async function startServer() {
     const host = ssrf.url.hostname.toLowerCase();
     const allowedHosts = [
       'archive.org',
-      'images-assets.nasa.gov',
       'loc.gov',
+      'europeana.eu',
       'framatube.org',
       'tilvids.com',
       'spectra.video',
-      'commons.wikimedia.org',
       'opensubtitles.com',
       'opensubtitles.org',
     ];
@@ -453,7 +408,7 @@ async function startServer() {
     maxMinutes: z.number().min(5).max(300).optional(),
     genre: z.string().max(48).optional(),
     company: z.enum(['solo', 'couple', 'family', 'friends']).optional(),
-    mediaType: z.enum(['movie', 'series', 'anime', 'documentary', 'short', 'all']).optional(),
+    mediaType: z.enum(['movie', 'series', 'anime', 'short', 'all']).optional(),
     watchedGenres: z.array(z.string().max(40)).max(20).optional(),
     watchedIds: z.array(z.string().max(160)).max(100).optional(),
     playableOnly: z.boolean().optional(),
@@ -600,7 +555,7 @@ async function startServer() {
   });
 
   api.post('/jobs/run', async (req, res) => {
-    const jobId = typeof req.body?.jobId === 'string' ? req.body.jobId : 'hourly_trends_calendar';
+    const jobId = typeof req.body?.jobId === 'string' ? req.body.jobId : 'releases_hourly';
     await providerEngine.runScheduledSync(jobId);
     res.json({ ok: true, jobId, sources: providerEngine.getSourcesHealth() });
   });

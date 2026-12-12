@@ -13,7 +13,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenMediaId }) => 
   const { notifications, markNotificationRead } = useLumina();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [typeFilter, setTypeFilter] = useState<'all' | 'series' | 'anime'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'series' | 'anime'>('all');
   const [tab, setTab] = useState<'calendar' | 'notifications'>('calendar');
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenMediaId }) => 
             Calendário & Notificações
           </h1>
           <p className="text-sm text-[#A8ADBD] mt-1">
-            Agenda oficial de novos episódios de séries (TVMaze) e animes da temporada (AniList).
+            Agenda oficial de estreias de filmes, novos episódios de séries e animes da temporada (TVMaze, AniList, Simkl e Trakt).
           </p>
         </div>
 
@@ -84,12 +84,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenMediaId }) => 
 
       {tab === 'calendar' ? (
         <div className="space-y-6">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {(
               [
                 ['all', 'Todos'],
-                ['series', 'Séries (TVMaze)'],
-                ['anime', 'Animes (AniList)'],
+                ['movie', 'Filmes'],
+                ['series', 'Séries'],
+                ['anime', 'Animes'],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -138,7 +139,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onOpenMediaId }) => 
                           <p className="font-display text-sm font-semibold text-white truncate">{ev.title}</p>
                           <p className="text-xs text-[#A58AFF] truncate">{ev.subtitle}</p>
                           <p className="text-[11px] text-[#777F91] tabular-nums">
-                            {ev.mediaType === 'anime' ? 'Anime · AniList' : 'Série · TVMaze'}
+                            {ev.mediaType === 'anime' ? 'Anime' : ev.mediaType === 'movie' ? 'Filme' : 'Série'}
+                            {' · '}
+                            {ev.providerId === 'anilist'
+                              ? 'AniList'
+                              : ev.providerId === 'simkl'
+                                ? 'Simkl'
+                                : ev.providerId === 'trakt'
+                                  ? 'Trakt'
+                                  : ev.providerId === 'tmdb'
+                                    ? 'TMDB'
+                                    : 'TVMaze'}
                             {ev.time ? ` · ${ev.time}` : ''}
                           </p>
                         </div>

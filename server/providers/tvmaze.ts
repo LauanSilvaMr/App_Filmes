@@ -72,19 +72,32 @@ interface TvMazeScheduleItem {
 const GENRE_PT: Record<string, string> = {
   Drama: 'Drama',
   Comedy: 'Comédia',
-  Action: 'Ação e Aventura',
-  Adventure: 'Ação e Aventura',
+  Action: 'Ação',
+  Adventure: 'Aventura',
   Thriller: 'Suspense',
   Horror: 'Terror',
-  'Science-Fiction': 'Ficção Científica',
+  'Science-Fiction': 'Ficção científica',
   Fantasy: 'Fantasia',
   Crime: 'Crime',
   Mystery: 'Mistério',
   Romance: 'Romance',
   Anime: 'Anime',
-  Documentary: 'Documentário',
   Family: 'Família',
+  War: 'Guerra',
+  Western: 'Faroeste',
+  Music: 'Musical',
+  Children: 'Infantil',
 };
+
+const EXCLUDED_SHOW_TYPES = new Set(['documentary', 'news', 'talk show', 'reality', 'game show', 'sports', 'panel show', 'variety']);
+
+function isFictionShow(show: TvMazeShow): boolean {
+  const showType = (show.type || '').toLowerCase();
+  if (showType && EXCLUDED_SHOW_TYPES.has(showType)) return false;
+  const genres = show.genres || [];
+  if (genres.some((g) => /documentary|news|reality|talk\s*show|sports/i.test(g))) return false;
+  return true;
+}
 
 export class TvMazeProvider implements MediaProvider {
   public readonly id = 'tvmaze';
@@ -187,7 +200,7 @@ export class TvMazeProvider implements MediaProvider {
     return globalCache.getOrSetSWR(cacheKey, this.manifest.cacheTtlSeconds, async () => {
       const shows = await fetchWithResilience<TvMazeShow[]>(this.id, `https://api.tvmaze.com/shows?page=${safePage}`);
       const items = shows
-        .filter((s) => Boolean(s.image?.original || s.image?.medium))
+        .filter((s) => Boolean(s.image?.original || s.image?.medium) && isFictionShow(s))
         .sort((a, b) => (b.rating?.average || 0) - (a.rating?.average || 0))
         .slice(0, limit)
         .map((s) => this.mapShow(s));
@@ -228,7 +241,7 @@ export class TvMazeProvider implements MediaProvider {
       const seen = new Set<string>();
 
       const pushEp = (show: TvMazeShow | undefined, epId: number, season: number, epNum: number | null, epName: string, airdate: string, territory: string, isWeb: boolean) => {
-        if (!show || !show.id || eps.length >= limit) return;
+        if (!show || !show.id || !isFictionShow(show) || eps.length >= limit) return;
         const badge = epNum != null ? `T${String(season).padStart(2, '0')}E${String(epNum).padStart(2, '0')}` : `T${String(season).padStart(2, '0')} · Especial`;
         const key = `${show.id}:${badge}`;
         if (seen.has(key)) return;
@@ -278,7 +291,10 @@ export class TvMazeProvider implements MediaProvider {
         this.id,
         `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(query)}`,
       );
-      return res.slice(0, limit).map((r) => this.mapShow(r.show));
+      return res
+        .filter((r) => isFictionShow(r.show))
+        .slice(0, limit)
+        .map((r) => this.mapShow(r.show));
     });
   }
 
@@ -385,8 +401,12 @@ export class TvMazeProvider implements MediaProvider {
       ]);
 
       const merged: Array<{ ep: TvMazeScheduleItem; territory: string }> = [
-        ...(brItems.status === 'fulfilled' ? brItems.value.slice(0, 12).map((ep) => ({ ep, territory: 'BR' })) : []),
-        ...(usItems.status === 'fulfilled' ? usItems.value.slice(0, 18).map((ep) => ({ ep, territory: 'US (estreia externa)' })) : []),
+        ...(brItems.status === 'fulfilled'
+          ? brItems.value.filter((ep) => isFictionShow(ep.show)).slice(0, 12).map((ep) => ({ ep, territory: 'BR' }))
+          : []),
+        ...(usItems.status === 'fulfilled'
+          ? usItems.value.filter((ep) => isFictionShow(ep.show)).slice(0, 18).map((ep) => ({ ep, territory: 'US (estreia externa)' }))
+          : []),
       ];
 
       return merged.slice(0, 28).map(({ ep, territory }) => ({

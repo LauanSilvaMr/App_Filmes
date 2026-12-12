@@ -13,8 +13,9 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import type { MediaItem, MediaType, SourceRankingWeights } from '../shared/types.ts';
-import { auth, db, handleFirestoreError, OperationType, signInWithGoogle, signOutUser } from '../lib/firebase.ts';
+import type { MediaItem, MediaType, SourceRankingWeights, StreamingAlert } from '../shared/types.ts';
+import { auth, db, handleFirestoreError, isFirebaseConfigured, OperationType, signInWithGoogle, signOutUser } from '../lib/firebase.ts';
+import { luminaApi } from '../lib/api.ts';
 
 export interface ViewerProfile {
   id: string;
@@ -96,6 +97,7 @@ interface LocalGuestSnapshot {
   savedFilters: SavedFilterPreset[];
   notifications: NotificationItem[];
   reminders: ReminderItem[];
+  watchAlerts?: StreamingAlert[];
   region: 'BR' | 'US' | 'GLOBAL';
   releaseWindowDays: 7 | 30 | 90;
   ecoMode: boolean;
@@ -147,6 +149,7 @@ function loadGuestSnapshot(): LocalGuestSnapshot {
         savedFilters: parsed.savedFilters || [],
         notifications: parsed.notifications || [],
         reminders: parsed.reminders || [],
+        watchAlerts: parsed.watchAlerts || [],
         region: parsed.region === 'US' || parsed.region === 'GLOBAL' ? parsed.region : 'BR',
         releaseWindowDays: parsed.releaseWindowDays === 7 || parsed.releaseWindowDays === 30 ? parsed.releaseWindowDays : 90,
         ecoMode: Boolean(parsed.ecoMode),
@@ -168,13 +171,14 @@ function loadGuestSnapshot(): LocalGuestSnapshot {
       {
         id: 'welcome_open',
         title: 'Bem-vindo ao LUMINA PLAY',
-        body: 'Explore filmes em domínio público, séries completas, documentários da NASA, PeerTube, TVMaze e animes sem cadastro obrigatório.',
+        body: 'Explore filmes de ficção em domínio público, séries completas, animes, trailers oficiais e lançamentos sem cadastro obrigatório.',
         category: 'system',
         read: false,
         createdAtIso: new Date().toISOString(),
       },
     ],
     reminders: [],
+    watchAlerts: [],
     region: 'BR',
     releaseWindowDays: 90,
     ecoMode: false,
@@ -196,6 +200,7 @@ interface LuminaContextValue {
   savedFilters: SavedFilterPreset[];
   notifications: NotificationItem[];
   reminders: ReminderItem[];
+  watchAlerts: StreamingAlert[];
   region: 'BR' | 'US' | 'GLOBAL';
   releaseWindowDays: 7 | 30 | 90;
   ecoMode: boolean;
@@ -220,6 +225,11 @@ interface LuminaContextValue {
   markNotificationRead: (id: string) => Promise<void>;
   toggleReminder: (item: MediaItem) => void;
   hasReminder: (mediaId: string) => boolean;
+  hasWatchAlert: (mediaId: string) => boolean;
+  getWatchAlert: (mediaId: string) => StreamingAlert | undefined;
+  toggleWatchAlert: (item: MediaItem) => Promise<StreamingAlert | null>;
+  removeWatchAlert: (idOrMediaId: string) => Promise<void>;
+  checkWatchAlertsNow: () => Promise<void>;
   setRegion: (r: 'BR' | 'US' | 'GLOBAL') => void;
   setReleaseWindowDays: (days: 7 | 30 | 90) => void;
   setEcoMode: (val: boolean) => void;
@@ -244,6 +254,7 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [savedFilters, setSavedFilters] = useState<SavedFilterPreset[]>(initial.savedFilters);
   const [notifications, setNotifications] = useState<NotificationItem[]>(initial.notifications);
   const [reminders, setReminders] = useState<ReminderItem[]>(initial.reminders);
+  const [watchAlerts, setWatchAlerts] = useState<StreamingAlert[]>(initial.watchAlerts || []);
   const [region, setRegionState] = useState<'BR' | 'US' | 'GLOBAL'>(initial.region);
   const [releaseWindowDays, setReleaseWindowDaysState] = useState<7 | 30 | 90>(initial.releaseWindowDays);
   const [ecoMode, setEcoModeState] = useState<boolean>(initial.ecoMode);
@@ -252,6 +263,23 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [sourceWeights, setSourceWeightsState] = useState<SourceRankingWeights>(initial.sourceWeights);
 
   const lastProgressWriteRef = useRef<Record<string, number>>({});
+
+  // Hydrate server-side alerts on mount for guest/fallback visibility
+  useEffect(() => {
+    void luminaApi
+      .getStreamingAlerts()
+      .then((res) => {
+        if (res.alerts.length > 0) {
+          setWatchAlerts((prev) => {
+            const byMedia = new Map<string, StreamingAlert>();
+            for (const al of prev) byMedia.set(al.mediaId, al);
+            for (const al of res.alerts) byMedia.set(al.mediaId, al);
+            return Array.from(byMedia.values());
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Apply eco-mode / tv-mode classes on document root
   useEffect(() => {
@@ -269,6 +297,7 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       savedFilters,
       notifications,
       reminders,
+      watchAlerts,
       region,
       releaseWindowDays,
       ecoMode,
@@ -281,7 +310,7 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore quota errors
     }
-  }, [profiles, activeProfileId, entriesMap, personalLibraries, savedFilters, notifications, reminders, region, releaseWindowDays, ecoMode, adFreeOnly, tvMode, sourceWeights]);
+  }, [profiles, activeProfileId, entriesMap, personalLibraries, savedFilters, notifications, reminders, watchAlerts, region, releaseWindowDays, ecoMode, adFreeOnly, tvMode, sourceWeights]);
 
   // Load Firestore data on verified sign-in
   const syncCloudUser = useCallback(async (u: User) => {
@@ -326,12 +355,13 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       // Bounded queries matching firestore.rules ownerId checks
-      const [profSnap, entriesSnap, libsSnap, filtersSnap, notifsSnap] = await Promise.all([
+      const [profSnap, entriesSnap, libsSnap, filtersSnap, notifsSnap, alertsSnap] = await Promise.all([
         getDocs(query(collection(db, 'users', uid, 'profiles'), where('ownerId', '==', uid), limit(12))),
         getDocs(query(collection(db, 'users', uid, 'media_entries'), where('ownerId', '==', uid), limit(150))),
         getDocs(query(collection(db, 'users', uid, 'personal_libraries'), where('ownerId', '==', uid), limit(25))),
         getDocs(query(collection(db, 'users', uid, 'saved_filters'), where('ownerId', '==', uid), limit(25))),
         getDocs(query(collection(db, 'users', uid, 'notifications'), where('ownerId', '==', uid), limit(40))),
+        getDocs(query(collection(db, 'users', uid, 'watch_alerts'), where('ownerId', '==', uid), limit(60))),
       ]);
 
       const loadedProfiles: ViewerProfile[] = profSnap.docs.map((d) => {
@@ -423,6 +453,30 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }),
         );
       }
+
+      const loadedAlerts: StreamingAlert[] = alertsSnap.docs.map((d) => {
+        const v = d.data();
+        const rawType = String(v.mediaType || 'movie');
+        const safeType: MediaType =
+          rawType === 'series' || rawType === 'anime' || rawType === 'short' ? rawType : 'movie';
+        return {
+          id: d.id,
+          mediaId: String(v.mediaKey || d.id),
+          title: String(v.title || 'Título'),
+          mediaType: safeType,
+          posterUrl: typeof v.posterUrl === 'string' ? v.posterUrl : undefined,
+          year: typeof v.year === 'number' ? v.year : undefined,
+          externalIds: {
+            ...(typeof v.tmdbId === 'string' ? { tmdbId: v.tmdbId } : {}),
+            ...(typeof v.imdbId === 'string' ? { imdbId: v.imdbId } : {}),
+          },
+          region: typeof v.region === 'string' ? v.region : 'BR',
+          status: v.status === 'available' ? 'available' : 'watching',
+          createdAt: v.createdAt?.toDate ? v.createdAt.toDate().toISOString() : new Date().toISOString(),
+          lastCheckedAt: v.updatedAt?.toDate ? v.updatedAt.toDate().toISOString() : undefined,
+        };
+      });
+      setWatchAlerts(loadedAlerts);
 
       setSyncStatus('synced');
     } catch (error) {
@@ -813,6 +867,133 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [reminders],
   );
 
+  const getWatchAlert = useCallback(
+    (mediaId: string) => watchAlerts.find((a) => a.mediaId === mediaId || a.id === safeDocId(mediaId)),
+    [watchAlerts],
+  );
+
+  const hasWatchAlert = useCallback(
+    (mediaId: string) => Boolean(getWatchAlert(mediaId)),
+    [getWatchAlert],
+  );
+
+  const removeWatchAlert = useCallback(
+    async (idOrMediaId: string) => {
+      const target = watchAlerts.find((a) => a.id === idOrMediaId || a.mediaId === idOrMediaId);
+      const alertDocId = safeDocId(target?.id || idOrMediaId);
+      setWatchAlerts((prev) => prev.filter((a) => a.id !== idOrMediaId && a.mediaId !== idOrMediaId && a.id !== alertDocId));
+      void luminaApi.deleteStreamingAlert(target?.id || idOrMediaId).catch(() => {});
+
+      if (user && isFirebaseConfigured) {
+        const path = `users/${user.uid}/watch_alerts/${alertDocId}`;
+        try {
+          await deleteDoc(doc(db, 'users', user.uid, 'watch_alerts', alertDocId));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, path);
+        }
+      }
+    },
+    [user, watchAlerts],
+  );
+
+  const toggleWatchAlert = useCallback(
+    async (item: MediaItem): Promise<StreamingAlert | null> => {
+      const existing = getWatchAlert(item.id);
+      if (existing) {
+        await removeWatchAlert(existing.id);
+        return null;
+      }
+
+      const alertId = safeDocId(item.id);
+      const targetRegion = (region === 'US' ? 'US' : 'BR').slice(0, 8);
+      const optimistic: StreamingAlert = {
+        id: alertId,
+        mediaId: item.id.slice(0, 160),
+        title: item.title.slice(0, 200),
+        mediaType: item.mediaType,
+        posterUrl: item.posterUrl?.slice(0, 512),
+        year: item.year,
+        externalIds: item.externalIds || {},
+        region: targetRegion,
+        status: 'watching',
+        createdAt: new Date().toISOString(),
+      };
+
+      setWatchAlerts((prev) => [optimistic, ...prev.filter((a) => a.mediaId !== optimistic.mediaId)]);
+
+      let finalAlert = optimistic;
+      try {
+        const res = await luminaApi.createStreamingAlert({
+          mediaId: optimistic.mediaId,
+          title: optimistic.title,
+          mediaType: optimistic.mediaType,
+          posterUrl: optimistic.posterUrl,
+          year: optimistic.year,
+          externalIds: optimistic.externalIds,
+          region: targetRegion,
+        });
+        finalAlert = { ...res.alert, id: user && isFirebaseConfigured ? alertId : res.alert.id };
+        setWatchAlerts((prev) =>
+          prev.map((a) => (a.mediaId === optimistic.mediaId ? finalAlert : a)),
+        );
+      } catch {
+        // Keep optimistic alert locally & in Firestore
+      }
+
+      if (user && isFirebaseConfigured) {
+        const path = `users/${user.uid}/watch_alerts/${alertId}`;
+        try {
+          await setDoc(doc(db, 'users', user.uid, 'watch_alerts', alertId), {
+            ownerId: user.uid,
+            mediaKey: optimistic.mediaId,
+            mediaType: optimistic.mediaType,
+            title: optimistic.title,
+            ...(optimistic.posterUrl ? { posterUrl: optimistic.posterUrl } : {}),
+            ...(typeof optimistic.year === 'number' && optimistic.year >= 1880 && optimistic.year <= 2100
+              ? { year: optimistic.year }
+              : {}),
+            ...(optimistic.externalIds?.tmdbId ? { tmdbId: String(optimistic.externalIds.tmdbId).slice(0, 32) } : {}),
+            ...(optimistic.externalIds?.imdbId ? { imdbId: String(optimistic.externalIds.imdbId).slice(0, 32) } : {}),
+            region: targetRegion,
+            status: finalAlert.status === 'available' ? 'available' : 'watching',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, path);
+        }
+      }
+
+      return finalAlert;
+    },
+    [getWatchAlert, region, removeWatchAlert, user],
+  );
+
+  const checkWatchAlertsNow = useCallback(async () => {
+    try {
+      const res = await luminaApi.checkStreamingAlerts();
+      const byMedia = new Map<string, StreamingAlert>();
+      for (const a of watchAlerts) byMedia.set(a.mediaId, a);
+      for (const updated of res.alerts) {
+        const prev = byMedia.get(updated.mediaId);
+        byMedia.set(updated.mediaId, {
+          ...updated,
+          id: prev?.id || updated.id,
+        });
+        if (user && isFirebaseConfigured && updated.status === 'available' && prev?.status !== 'available') {
+          const alertId = safeDocId(updated.mediaId);
+          void updateDoc(doc(db, 'users', user.uid, 'watch_alerts', alertId), {
+            status: 'available',
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      }
+      setWatchAlerts(Array.from(byMedia.values()));
+    } catch {
+      // non-fatal
+    }
+  }, [user, watchAlerts]);
+
   const setRegion = useCallback((r: 'BR' | 'US' | 'GLOBAL') => setRegionState(r), []);
   const setReleaseWindowDays = useCallback((days: 7 | 30 | 90) => setReleaseWindowDaysState(days), []);
 
@@ -867,6 +1048,7 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     savedFilters,
     notifications,
     reminders,
+    watchAlerts,
     region,
     releaseWindowDays,
     ecoMode,
@@ -891,6 +1073,11 @@ export const LuminaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     markNotificationRead,
     toggleReminder,
     hasReminder,
+    hasWatchAlert,
+    getWatchAlert,
+    toggleWatchAlert,
+    removeWatchAlert,
+    checkWatchAlertsNow,
     setRegion,
     setReleaseWindowDays,
     setEcoMode,

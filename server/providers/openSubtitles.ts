@@ -29,7 +29,7 @@ export class OpenSubtitlesProvider implements MediaProvider {
   private manifest: ProviderManifest = {
     id: 'opensubtitles',
     name: 'OpenSubtitles (Legendas pt-BR)',
-    description: 'Busca automática de legendas em português (pt-BR) sob demanda para filmes do Internet Archive, NASA e Library of Congress sem legenda. Ativa com OPENSUBTITLES_API_KEY.',
+    description: 'Busca automática de legendas em português (pt-BR) sob demanda para filmes do Internet Archive, Library of Congress e Europeana sem legenda. Ativa com OPENSUBTITLES_API_KEY.',
     version: '1.0.0',
     officialUrl: 'https://www.opensubtitles.com',
     docsUrl: 'https://opensubtitles.stoplight.io/docs/opensubtitles-api/',
@@ -41,7 +41,7 @@ export class OpenSubtitlesProvider implements MediaProvider {
     rateLimitPerMinute: 30,
     countries: ['BR', 'GLOBAL'],
     languages: ['pt-BR', 'pt-PT'],
-    mediaTypes: ['movie', 'series', 'documentary'],
+    mediaTypes: ['movie', 'series'],
     supportsDownload: false,
     supportsDirectPlay: false,
     supportsEmbed: false,

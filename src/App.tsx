@@ -5,14 +5,19 @@ import {
   Calendar,
   Compass,
   Film,
+  Flame,
   FolderOpen,
   Home,
   Loader2,
-  Radio,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
   RefreshCw,
   Search,
   Server,
   Sparkles,
+  Sun,
   Tv,
   User,
   X,
@@ -32,15 +37,15 @@ import { PersonalLibraryView } from './components/PersonalLibraryView.tsx';
 import { CalendarView } from './components/CalendarView.tsx';
 import { ProvidersAdminView } from './components/ProvidersAdminView.tsx';
 import { ProfileSettingsView } from './components/ProfileSettingsView.tsx';
-import { LiveTvView } from './components/LiveTvView.tsx';
+import { ReleasesView } from './components/ReleasesView.tsx';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAComponents.tsx';
 
 type NavView =
   | 'home'
+  | 'releases'
   | 'movies'
   | 'series'
   | 'animes'
-  | 'live'
   | 'explore'
   | 'library'
   | 'calendar'
@@ -65,13 +70,20 @@ interface ViewAllModalState {
   loading: boolean;
 }
 
-const NAV_ITEMS: { id: NavView; label: string }[] = [
-  { id: 'home', label: 'Início' },
-  { id: 'movies', label: 'Filmes' },
-  { id: 'series', label: 'Séries' },
-  { id: 'animes', label: 'Animes' },
-  { id: 'live', label: 'TV ao Vivo' },
-  { id: 'explore', label: 'Explorar' },
+const PRIMARY_SIDEBAR_ITEMS: { id: NavView; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'home', label: 'Início', Icon: Home },
+  { id: 'releases', label: 'Lançamentos', Icon: Flame },
+  { id: 'movies', label: 'Filmes', Icon: Film },
+  { id: 'series', label: 'Séries', Icon: Tv },
+  { id: 'animes', label: 'Animes', Icon: Sparkles },
+  { id: 'explore', label: 'Explorar', Icon: Compass },
+];
+
+const UTILITY_SIDEBAR_ITEMS: { id: NavView; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'library', label: 'Biblioteca', Icon: FolderOpen },
+  { id: 'calendar', label: 'Agenda', Icon: Calendar },
+  { id: 'providers', label: 'Provedores', Icon: Server },
+  { id: 'profile', label: 'Perfil & TV', Icon: User },
 ];
 
 const LuminaShell: React.FC = () => {
@@ -93,7 +105,36 @@ const LuminaShell: React.FC = () => {
     prefetcher.setEcoMode(ecoMode);
   }, [ecoMode]);
 
+  // Dual-Theme (Light / Dark) synchronized with <html class="dark">
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('lumina_theme_v1');
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem('lumina_theme_v1', theme);
+    } catch {
+      // ignore
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#09090B' : '#F8F9FB');
+    }
+  }, [theme]);
+
+  const [sidebarCompact, setSidebarCompact] = useState<boolean>(false);
+  const [topSearchInput, setTopSearchInput] = useState<string>('');
+  const [exploreQuery, setExploreQuery] = useState<string>('');
+
   const [view, setView] = useState<NavView>('home');
+  const [inAppOnly, setInAppOnly] = useState<boolean>(true);
   const [homeHero, setHomeHero] = useState<MediaItem[]>([]);
   const [homeSections, setHomeSections] = useState<HomeSection[]>([]);
   const [homeLoading, setHomeLoading] = useState(true);
@@ -210,12 +251,7 @@ const LuminaShell: React.FC = () => {
     setCatLoading(true);
     setCatError(null);
     try {
-      const apiCat =
-        target === 'movies' && sub === 'playable'
-          ? 'playable'
-          : target === 'movies' && sub === 'documentaries'
-            ? 'documentaries'
-            : target;
+      const apiCat = target === 'movies' && sub === 'playable' ? 'playable' : target;
       const res = await luminaApi.getCategory(apiCat, sub !== 'all' ? sub : undefined);
       setCatItems(res.items);
     } catch (err: unknown) {
@@ -231,10 +267,21 @@ const LuminaShell: React.FC = () => {
     }
   }, [view, catSub, loadCategory]);
 
-  // Quick Play: resolves verified stream or episode first; falls back to Detail modal if no direct stream
+  // Quick Play: resolves verified stream, episode, saved personal stream, or official trailer directly inside CinematicPlayer
   const handleQuickPlay = useCallback(
     async (item: MediaItem) => {
-      if (!item.isPlayable || item.isUpcoming) {
+      let savedCustomUrl: string | null = null;
+      try {
+        const raw = localStorage.getItem('lumina_custom_streams_v1');
+        if (raw) {
+          const map = JSON.parse(raw) as Record<string, string>;
+          if (typeof map[item.id] === 'string') savedCustomUrl = map[item.id];
+        }
+      } catch {
+        // ignore
+      }
+
+      if (!item.isPlayable && !item.hasTrailer && item.mediaType !== 'trailer' && !savedCustomUrl) {
         setSelectedMedia({ id: item.id, preview: item });
         return;
       }
@@ -257,9 +304,106 @@ const LuminaShell: React.FC = () => {
         const targetSource = matchedEp?.sources?.[0] || details.sources[0];
         if (targetSource) {
           setPlayback({ details, source: targetSource, episode: matchedEp });
+        } else if (savedCustomUrl) {
+          const lower = savedCustomUrl.toLowerCase();
+          const fmt: 'hls' | 'dash' | 'webm' | 'mp4' = lower.includes('.m3u8')
+            ? 'hls'
+            : lower.includes('.mpd')
+              ? 'dash'
+              : lower.includes('.webm')
+                ? 'webm'
+                : 'mp4';
+          const nowIso = new Date().toISOString();
+          setPlayback({
+            details,
+            source: {
+              id: `custom:${details.id}`,
+              providerId: 'personal_library',
+              providerName: 'Minha Fonte Direta',
+              editionName: 'Stream próprio vinculado',
+              playbackType: fmt === 'hls' ? 'hls' : 'personal',
+              format: fmt,
+              codec: fmt === 'webm' ? 'VP9/Opus' : 'H.264/AAC',
+              bestResolution: 1080,
+              language: activeProfile.preferredAudio || 'pt-BR',
+              dubbed: false,
+              subtitled: false,
+              subtitles: [],
+              audioTracks: [],
+              estimatedSpeedMs: 120,
+              stabilityScore: 100,
+              hasAds: false,
+              allowsDownload: false,
+              origin: 'personal_library',
+              license: {
+                name: 'Fonte pessoal autorizada',
+                allowsDirectPlay: true,
+                allowsDownload: false,
+                hasAds: false,
+                verified: true,
+              },
+              indicators: ['recommended', 'personal_library', 'direct_play'],
+              variants: [{ url: savedCustomUrl, format: fmt, resolution: 1080, label: fmt.toUpperCase() }],
+              score: {
+                total: 100,
+                stability: 100,
+                quality: 100,
+                language: 100,
+                speed: 100,
+                subtitles: 80,
+                compatibility: 100,
+              },
+              validatedAt: nowIso,
+            },
+          });
+        } else if (details.trailers.length > 0) {
+          const tr = details.trailers[0];
+          const nowIso = new Date().toISOString();
+          setPlayback({
+            details,
+            source: {
+              id: `trailer:${tr.id}`,
+              providerId: 'youtube',
+              providerName: `${tr.site} (Trailer oficial)`,
+              editionName: tr.name || 'Trailer oficial',
+              playbackType: 'embed',
+              format: 'embed',
+              codec: 'Embed oficial',
+              bestResolution: 1080,
+              language: tr.language || 'en',
+              dubbed: false,
+              subtitled: false,
+              subtitles: [],
+              audioTracks: [],
+              estimatedSpeedMs: 120,
+              stabilityScore: 95,
+              hasAds: false,
+              allowsDownload: false,
+              origin: 'official_channel',
+              license: {
+                name: 'Embed oficial autorizado',
+                allowsDirectPlay: true,
+                allowsDownload: false,
+                hasAds: false,
+                verified: true,
+              },
+              indicators: ['recommended', 'best_quality'],
+              variants: [{ url: tr.embedUrl, format: 'embed', resolution: 1080, label: 'Trailer HD' }],
+              score: {
+                total: 92,
+                stability: 95,
+                quality: 95,
+                language: 85,
+                speed: 95,
+                subtitles: 80,
+                compatibility: 95,
+              },
+              validatedAt: nowIso,
+            },
+          });
         } else {
           setSelectedMedia({ id: item.id, preview: item });
-          showNotice('Nenhuma fonte direta verificada foi encontrada; exibindo ficha completa.');
+          showNotice('Abra um arquivo local ou cole sua URL autorizada na ficha para assistir no player.');
         }
       } catch {
         setSelectedMedia({ id: item.id, preview: item });
@@ -335,6 +479,7 @@ const LuminaShell: React.FC = () => {
           genres: [],
           languages: [],
           posterUrl: e.posterUrl,
+          backdropUrl: e.posterUrl,
           hasAds: false,
           isFree: true,
           isPlayable: true,
@@ -347,126 +492,220 @@ const LuminaShell: React.FC = () => {
 
   const unreadNotifs = notifications.filter((n) => !n.read).length;
 
+  const visibleHomeSections = useMemo(() => {
+    if (!inAppOnly) return homeSections;
+    return homeSections
+      .map((sec) => {
+        const playableItems = sec.items.filter(
+          (item) => (item.isPlayable && !item.isUpcoming) || item.mediaType === 'trailer' || item.hasTrailer,
+        );
+        return { ...sec, items: playableItems };
+      })
+      .filter((sec) => sec.items.length > 0);
+  }, [homeSections, inAppOnly]);
+
   const navigateTo = (next: NavView) => {
     setView(next);
     setCatSub('all');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  return (
-    <div className={`min-h-screen bg-[#07080C] text-white flex ${tvMode ? 'flex-row' : 'flex-col'}`}>
-      {tvMode && (
-        <aside className="w-56 shrink-0 bg-[#0D1017] border-r border-[#282E3A] p-4 flex flex-col gap-2 sticky top-0 h-screen">
-          <div className="px-3 py-3 font-display text-lg font-extrabold tracking-tight text-white">
-            LUMINA PLAY
-          </div>
-          {(
-            [
-              ['explore', 'Buscar', Search],
-              ['home', 'Início', Home],
-              ['movies', 'Filmes', Film],
-              ['series', 'Séries', Tv],
-              ['animes', 'Animes', Sparkles],
-              ['live', 'TV ao Vivo', Radio],
-              ['calendar', 'Agenda', Calendar],
-              ['library', 'Biblioteca', FolderOpen],
-              ['providers', 'Provedores', Server],
-              ['profile', 'Perfil & TV', User],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => navigateTo(id)}
-              className={`flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
-                view === id ? 'bg-[#7755FF] text-white' : 'text-[#A8ADBD] hover:bg-[#141821] hover:text-white'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </aside>
-      )}
+  const handleTopSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setExploreQuery(topSearchInput.trim());
+    setView('explore');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
+  return (
+    <div className="min-h-screen bg-zinc-50 text-zinc-950 dark:bg-[#09090B] dark:text-zinc-50 flex flex-row">
+      {/* Cinextma-style Desktop Left Navigation Rail (always visible on md+, or always in TV mode) */}
+      <aside
+        className={`${
+          tvMode ? 'flex w-56' : sidebarCompact ? 'hidden md:flex w-[72px]' : 'hidden md:flex w-[224px]'
+        } shrink-0 bg-white dark:bg-[#111216] border-r border-zinc-200 dark:border-zinc-800/80 flex-col sticky top-0 h-screen z-30 transition-[width] duration-200`}
+      >
+        {/* Brand row */}
+        <div className="h-14 px-4 flex items-center justify-between border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigateTo('home')}
+            className="font-display text-base font-extrabold tracking-tight text-zinc-950 dark:text-white whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-2"
+            title="LUMINA PLAY"
+          >
+            <span className="w-7 h-7 rounded-lg bg-[#006FEE] text-white inline-flex items-center justify-center font-display text-xs font-black shrink-0">
+              L
+            </span>
+            {(!sidebarCompact || tvMode) && (
+              <span>
+                LUMINA <span className="text-[#006FEE]">PLAY</span>
+              </span>
+            )}
+          </button>
+          {!tvMode && !sidebarCompact && (
+            <button
+              type="button"
+              onClick={() => setSidebarCompact(true)}
+              title="Recolher menu lateral"
+              className="w-7 h-7 rounded-lg text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Navigation groups */}
+        <div className="flex-1 overflow-y-auto lumina-scroll p-2.5 space-y-5">
+          <div className="space-y-1">
+            {(!sidebarCompact || tvMode) && (
+              <p className="px-2.5 pb-1 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500">
+                Catálogo
+              </p>
+            )}
+            {PRIMARY_SIDEBAR_ITEMS.map(({ id, label, Icon }) => {
+              const active = view === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={label}
+                  onClick={() => navigateTo(id)}
+                  className={`w-full flex items-center ${
+                    sidebarCompact && !tvMode ? 'justify-center px-0' : 'gap-3 px-3'
+                  } h-10 rounded-xl text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#006FEE]/12 text-[#006FEE] dark:bg-[#006FEE]/20 dark:text-[#60A5FA] font-semibold'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 hover:text-zinc-950 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {(!sidebarCompact || tvMode) && <span>{label}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="border-t border-zinc-200/80 dark:border-zinc-800/80 pt-4 space-y-1">
+            {(!sidebarCompact || tvMode) && (
+              <p className="px-2.5 pb-1 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500">
+                Sua área
+              </p>
+            )}
+            {UTILITY_SIDEBAR_ITEMS.map(({ id, label, Icon }) => {
+              const active = view === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={label}
+                  onClick={() => navigateTo(id)}
+                  className={`w-full relative flex items-center ${
+                    sidebarCompact && !tvMode ? 'justify-center px-0' : 'gap-3 px-3'
+                  } h-10 rounded-xl text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#006FEE]/12 text-[#006FEE] dark:bg-[#006FEE]/20 dark:text-[#60A5FA] font-semibold'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 hover:text-zinc-950 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {(!sidebarCompact || tvMode) && <span>{label}</span>}
+                  {id === 'calendar' && unreadNotifs > 0 && (
+                    <span
+                      className={`${
+                        sidebarCompact && !tvMode ? 'absolute top-2 right-3' : 'ml-auto'
+                      } text-[10px] font-bold text-[#006FEE] dark:text-[#60A5FA] tabular-nums`}
+                    >
+                      {unreadNotifs}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Sidebar footer: expand button when compact */}
+        {!tvMode && sidebarCompact && (
+          <div className="p-2.5 border-t border-zinc-200/80 dark:border-zinc-800/80 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setSidebarCompact(false)}
+              title="Expandir menu lateral"
+              className="w-10 h-10 rounded-xl text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </aside>
+
+      {/* Main Content Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         <OfflineIndicator />
 
+        {/* Sleek Cinextma-style Top Header Bar (56px, clean 3-zone) */}
         {!tvMode && (
-          <header className="sticky top-0 z-30 h-16 bg-[#07080C]/85 backdrop-blur-md border-b border-[#282E3A]/60">
-            <div className="max-w-[1440px] h-full mx-auto px-5 sm:px-10 flex items-center justify-between gap-8">
+          <header className="sticky top-0 z-30 h-14 bg-white/85 dark:bg-[#09090B]/85 backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800/80">
+            <div className="max-w-[1440px] h-full mx-auto px-4 sm:px-8 flex items-center justify-between gap-4">
+              {/* Mobile Brand Wordmark */}
               <button
                 type="button"
                 onClick={() => navigateTo('home')}
-                className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+                className="md:hidden font-display text-base font-extrabold tracking-tight text-zinc-950 dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
               >
-                LUMINA <span className="text-[#7755FF]">PLAY</span>
+                LUMINA <span className="text-[#006FEE]">PLAY</span>
               </button>
 
-              <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-                {NAV_ITEMS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => navigateTo(item.id)}
-                    className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer py-1 border-b-2 ${
-                      view === item.id
-                        ? 'text-white border-[#7755FF]'
-                        : 'text-[#A8ADBD] border-transparent hover:text-white'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </nav>
+              {/* Center/Left Instant Search Input */}
+              <form onSubmit={handleTopSearchSubmit} className="flex-1 max-w-md relative">
+                <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={topSearchInput}
+                  onChange={(e) => setTopSearchInput(e.target.value)}
+                  placeholder="Buscar filmes, séries, animes..."
+                  aria-label="Buscar no catálogo"
+                  className="w-full h-9 pl-10 pr-4 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-[#006FEE] focus:ring-2 focus:ring-[#006FEE]/20 transition-all"
+                />
+              </form>
 
+              {/* Right Utility Controls: Light/Dark Switch + Calendar Bell + Profile */}
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  title="Biblioteca Pessoal"
-                  onClick={() => navigateTo('library')}
-                  className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    view === 'library'
-                      ? 'bg-[#7755FF]/20 text-[#A58AFF]'
-                      : 'text-[#A8ADBD] hover:text-white hover:bg-[#141821]'
-                  }`}
+                  onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+                  title={theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+                  aria-label={theme === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+                  className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-[#006FEE] hover:text-[#006FEE] dark:hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <FolderOpen className="w-4 h-4" />
-                  <span className="hidden lg:inline">Biblioteca</span>
+                  {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
                 </button>
 
                 <button
                   type="button"
                   title="Calendário e Notificações"
                   onClick={() => navigateTo('calendar')}
-                  className={`relative w-9 h-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
-                    view === 'calendar' ? 'bg-[#7755FF]/20 text-[#A58AFF]' : 'text-[#A8ADBD] hover:text-white hover:bg-[#141821]'
+                  className={`relative w-9 h-9 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    view === 'calendar'
+                      ? 'bg-[#006FEE]/12 border-[#006FEE] text-[#006FEE] dark:text-[#60A5FA]'
+                      : 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-[#006FEE]'
                   }`}
                 >
                   <Bell className="w-4 h-4" />
                   {unreadNotifs > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#7755FF]" />
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#006FEE] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
+                      {unreadNotifs}
+                    </span>
                   )}
                 </button>
 
                 <button
                   type="button"
-                  title="Central de Provedores & Admin"
-                  onClick={() => navigateTo('providers')}
-                  className={`w-9 h-9 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
-                    view === 'providers' ? 'bg-[#7755FF]/20 text-[#A58AFF]' : 'text-[#A8ADBD] hover:text-white hover:bg-[#141821]'
-                  }`}
-                >
-                  <Server className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => navigateTo('profile')}
-                  className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-lg bg-[#141821] border border-[#282E3A] hover:border-[#7755FF] text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 pl-1.5 pr-3 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-[#006FEE] text-xs font-medium text-zinc-900 dark:text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
                   <span
-                    className="w-6 h-6 rounded-md inline-flex items-center justify-center font-display font-bold text-[11px] text-white"
+                    className="w-6 h-6 rounded-lg inline-flex items-center justify-center font-display font-bold text-[11px] text-white"
                     style={{ backgroundColor: activeProfile.avatarColor }}
                   >
                     {activeProfile.name.slice(0, 1).toUpperCase()}
@@ -479,15 +718,15 @@ const LuminaShell: React.FC = () => {
         )}
 
         {(quickPlayLoading || globalNotice) && (
-          <div className="fixed top-20 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#141821] border border-[#7755FF]/60 shadow-2xl flex items-center gap-2.5 text-xs text-white">
-            {quickPlayLoading && <Loader2 className="w-4 h-4 animate-spin text-[#7755FF]" />}
+          <div className="fixed top-16 right-5 z-50 px-4 py-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-[#006FEE]/50 shadow-2xl flex items-center gap-2.5 text-xs text-zinc-900 dark:text-white">
+            {quickPlayLoading && <Loader2 className="w-4 h-4 animate-spin text-[#006FEE]" />}
             <span>{quickPlayLoading ? 'Validando melhor fonte reproduzível...' : globalNotice}</span>
           </div>
         )}
 
-        <main className="flex-1 pb-24 md:pb-12">
+        <main className="flex-1 pb-20 md:pb-12">
           {view === 'home' && (
-            <div className="space-y-10">
+            <div className="space-y-8">
               <HeroBanner
                 items={homeHero}
                 loading={homeLoading}
@@ -496,16 +735,16 @@ const LuminaShell: React.FC = () => {
               />
 
               {homeError && (
-                <div className="max-w-[1440px] mx-auto px-5 sm:px-10">
-                  <div className="p-4 rounded-xl bg-[#F05252]/10 border border-[#F05252]/40 flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 text-sm text-[#F05252]">
+                <div className="max-w-[1440px] mx-auto px-4 sm:px-8">
+                  <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/40 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 text-sm text-red-600 dark:text-red-400">
                       <AlertCircle className="w-5 h-5 shrink-0" />
                       <span>{homeError}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => void loadHome(true)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#141821] text-xs font-medium text-white cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Tentar novamente
@@ -514,7 +753,43 @@ const LuminaShell: React.FC = () => {
                 </div>
               )}
 
-              <div className="max-w-[1440px] mx-auto space-y-10">
+              <div className="max-w-[1440px] mx-auto space-y-9">
+                {/* Segmented Playback Mode Filter Bar */}
+                <div className="px-4 sm:px-8">
+                  <div className="p-3 rounded-2xl bg-white dark:bg-[#111216] border border-zinc-200/80 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-900">
+                      <button
+                        type="button"
+                        onClick={() => setInAppOnly(true)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                          inAppOnly
+                            ? 'bg-[#006FEE] text-white shadow-sm'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                        }`}
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Assistir direto no App
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInAppOnly(false)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                          !inAppOnly
+                            ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                        }`}
+                      >
+                        Catálogo completo (15 seções)
+                      </button>
+                    </div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      {inAppOnly
+                        ? 'Filmes, séries, animações em domínio público/CC e trailers prontos para tocar direto no player.'
+                        : 'Todo o catálogo de ficção, lançamentos recentes e calendário de estreias.'}
+                    </p>
+                  </div>
+                </div>
+
                 {continueItems.length > 0 && (
                   <CarouselRow
                     title="Continue assistindo"
@@ -538,15 +813,15 @@ const LuminaShell: React.FC = () => {
                 )}
 
                 {personalLibraries.length > 0 && (
-                  <div className="px-5 sm:px-10">
-                    <div className="p-4 rounded-xl bg-[#0D1017] border border-[#282E3A] flex flex-wrap items-center justify-between gap-3">
+                  <div className="px-4 sm:px-8">
+                    <div className="p-4 rounded-2xl bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <FolderOpen className="w-5 h-5 text-[#A58AFF]" />
+                        <FolderOpen className="w-5 h-5 text-[#006FEE]" />
                         <div>
-                          <p className="font-display text-sm font-bold text-white">
+                          <p className="font-display text-sm font-bold text-zinc-900 dark:text-white">
                             Biblioteca Pessoal ({personalLibraries.length} conectada{personalLibraries.length > 1 ? 's' : ''})
                           </p>
-                          <p className="text-xs text-[#777F91]">
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
                             Acesso privado ao seu servidor Jellyfin ou playlist M3U sem misturar com o catálogo público.
                           </p>
                         </div>
@@ -554,7 +829,7 @@ const LuminaShell: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => navigateTo('library')}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#7755FF] hover:bg-[#6644EE] text-xs font-semibold text-white cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-[#006FEE] hover:bg-[#005BC4] text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
                       >
                         Abrir biblioteca
                       </button>
@@ -563,15 +838,15 @@ const LuminaShell: React.FC = () => {
                 )}
 
                 {homeLoading && homeSections.length === 0 ? (
-                  <div className="px-5 sm:px-10 space-y-8">
+                  <div className="px-4 sm:px-8 space-y-8">
                     {[1, 2, 3].map((row) => (
                       <div key={row} className="space-y-3">
-                        <div className="h-6 w-56 rounded bg-[#141821] animate-pulse" />
+                        <div className="h-6 w-56 rounded bg-zinc-200 dark:bg-zinc-800 animate-pulse" />
                         <div className="flex gap-4 overflow-hidden">
                           {[1, 2, 3, 4, 5, 6].map((card) => (
                             <div
                               key={card}
-                              className="w-[170px] shrink-0 aspect-[2/3] rounded-xl bg-[#141821] border border-[#282E3A] animate-pulse"
+                              className="w-[172px] shrink-0 aspect-[2/3] rounded-xl bg-zinc-200 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 animate-pulse"
                             />
                           ))}
                         </div>
@@ -579,7 +854,7 @@ const LuminaShell: React.FC = () => {
                     ))}
                   </div>
                 ) : (
-                  homeSections.map((sec) => (
+                  visibleHomeSections.map((sec) => (
                     <CarouselRow
                       key={sec.id}
                       title={sec.title}
@@ -591,7 +866,7 @@ const LuminaShell: React.FC = () => {
                       onViewAll={() => void openSectionViewAll(sec)}
                       headerExtra={
                         sec.supportsWindowFilter ? (
-                          <div className="inline-flex items-center gap-1 bg-[#141821] border border-[#282E3A] p-0.5 rounded-lg">
+                          <div className="inline-flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-0.5 rounded-lg">
                             {([7, 30, 90] as const).map((days) => (
                               <button
                                 key={days}
@@ -599,8 +874,8 @@ const LuminaShell: React.FC = () => {
                                 onClick={() => setReleaseWindowDays(days)}
                                 className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer tabular-nums ${
                                   releaseWindowDays === days
-                                    ? 'bg-[#7755FF] text-white'
-                                    : 'text-[#A8ADBD] hover:text-white'
+                                    ? 'bg-[#006FEE] text-white'
+                                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
                                 }`}
                               >
                                 {days}d
@@ -619,28 +894,27 @@ const LuminaShell: React.FC = () => {
           )}
 
           {(view === 'movies' || view === 'series' || view === 'animes') && (
-            <div className="max-w-[1440px] mx-auto px-5 sm:px-10 py-8 space-y-6">
+            <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div>
-                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950 dark:text-white tracking-tight">
                     {view === 'movies' ? 'Filmes' : view === 'series' ? 'Séries' : 'Animes'}
                   </h1>
-                  <p className="text-sm text-[#A8ADBD] mt-1">
+                  <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
                     {view === 'movies'
-                      ? 'Acervo expandido de filmes em domínio público, cinema independente, documentários e lançamentos.'
+                      ? 'Acervo de filmes de ficção em domínio público, cinema independente, clássicos restaurados e lançamentos.'
                       : view === 'series'
-                        ? 'Séries completas reproduzíveis em domínio público e catálogo unificado TVMaze.'
-                        : 'Catálogo especializado de animes via AniList e Jikan, incluindo futuros lançamentos.'}
+                        ? 'Séries completas reproduzíveis em domínio público e catálogo unificado TVMaze, TMDB e Simkl.'
+                        : 'Catálogo especializado de animes via AniList, Jikan, Kitsu e Shikimori, incluindo lançamentos da temporada.'}
                   </p>
                 </div>
 
                 {view === 'movies' && (
-                  <div className="flex items-center gap-1.5 bg-[#141821] border border-[#282E3A] p-1 rounded-xl self-start">
+                  <div className="inline-flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-1 rounded-xl self-start">
                     {(
                       [
                         ['all', 'Todos'],
                         ['playable', 'Reproduzíveis agora'],
-                        ['documentaries', 'Documentários'],
                       ] as const
                     ).map(([id, label]) => (
                       <button
@@ -648,7 +922,9 @@ const LuminaShell: React.FC = () => {
                         type="button"
                         onClick={() => setCatSub(id)}
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                          catSub === id ? 'bg-[#7755FF] text-white' : 'text-[#A8ADBD] hover:text-white'
+                          catSub === id
+                            ? 'bg-[#006FEE] text-white'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
                         }`}
                       >
                         {label}
@@ -658,7 +934,7 @@ const LuminaShell: React.FC = () => {
                 )}
 
                 {view === 'animes' && (
-                  <div className="flex items-center gap-1.5 bg-[#141821] border border-[#282E3A] p-1 rounded-xl self-start">
+                  <div className="inline-flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-1 rounded-xl self-start">
                     {(
                       [
                         ['all', 'Populares'],
@@ -671,7 +947,9 @@ const LuminaShell: React.FC = () => {
                         type="button"
                         onClick={() => setCatSub(id)}
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                          catSub === id ? 'bg-[#7755FF] text-white' : 'text-[#A8ADBD] hover:text-white'
+                          catSub === id
+                            ? 'bg-[#006FEE] text-white'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
                         }`}
                       >
                         {label}
@@ -682,39 +960,40 @@ const LuminaShell: React.FC = () => {
               </div>
 
               {catError && (
-                <div className="p-4 rounded-xl bg-[#F05252]/10 border border-[#F05252]/40 text-sm text-[#F05252]">
+                <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/40 text-sm text-red-600 dark:text-red-400">
                   {catError}
                 </div>
               )}
 
               {catLoading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
                   {Array.from({ length: 12 }).map((_, i) => (
                     <div
                       key={i}
-                      className="aspect-[2/3] rounded-xl bg-[#141821] border border-[#282E3A] animate-pulse"
+                      className="aspect-[2/3] rounded-xl bg-zinc-200 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 animate-pulse"
                     />
                   ))}
                 </div>
               ) : catItems.length === 0 ? (
-                <div className="py-16 text-center rounded-2xl bg-[#0D1017] border border-[#282E3A] space-y-2">
-                  <p className="font-display text-base font-semibold text-white">
+                <div className="py-16 text-center rounded-2xl bg-white dark:bg-[#111216] border border-zinc-200 dark:border-zinc-800 space-y-2">
+                  <p className="font-display text-base font-semibold text-zinc-900 dark:text-white">
                     Nenhum item retornado neste momento
                   </p>
                   <button
                     type="button"
                     onClick={() => void loadCategory(view, catSub)}
-                    className="px-4 py-2 rounded-lg bg-[#7755FF] text-xs font-semibold text-white cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#006FEE] text-xs font-semibold text-white cursor-pointer"
                   >
                     Tentar novamente
                   </button>
                 </div>
               ) : (
-                <div className="flex flex-wrap gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
                   {catItems.map((item) => (
                     <MediaCard
                       key={item.id}
                       item={item}
+                      fullWidth
                       onOpenDetails={(it) => setSelectedMedia({ id: it.id, preview: it })}
                       onQuickPlay={(it) => void handleQuickPlay(it)}
                     />
@@ -724,46 +1003,61 @@ const LuminaShell: React.FC = () => {
             </div>
           )}
 
-          {view === 'live' && <LiveTvView />}
+          {(view === 'releases' ||
+            view === 'explore' ||
+            view === 'library' ||
+            view === 'calendar' ||
+            view === 'providers' ||
+            view === 'profile') && (
+            <div className="bg-[#0B0C10] text-white mx-3 sm:mx-6 my-4 rounded-2xl border border-zinc-200/90 shadow-sm dark:bg-transparent dark:mx-0 dark:my-0 dark:rounded-none dark:border-transparent dark:shadow-none">
+              {view === 'releases' && (
+                <ReleasesView
+                  onOpenDetails={(item) => setSelectedMedia({ id: item.id, preview: item })}
+                  onQuickPlay={(item) => void handleQuickPlay(item)}
+                />
+              )}
 
-          {view === 'explore' && (
-            <SearchExploreView
-              onOpenDetails={(item) => setSelectedMedia({ id: item.id, preview: item })}
-              onQuickPlay={(item) => void handleQuickPlay(item)}
-            />
-          )}
+              {view === 'explore' && (
+                <SearchExploreView
+                  initialQuery={exploreQuery}
+                  onOpenDetails={(item) => setSelectedMedia({ id: item.id, preview: item })}
+                  onQuickPlay={(item) => void handleQuickPlay(item)}
+                />
+              )}
 
-          {view === 'library' && (
-            <PersonalLibraryView
-              onStartPlayback={(details, source) => setPlayback({ details, source })}
-            />
-          )}
+              {view === 'library' && (
+                <PersonalLibraryView
+                  onStartPlayback={(details, source) => setPlayback({ details, source })}
+                />
+              )}
 
-          {view === 'calendar' && (
-            <CalendarView
-              onOpenMediaId={(mediaId, preview) => setSelectedMedia({ id: mediaId, preview })}
-            />
-          )}
+              {view === 'calendar' && (
+                <CalendarView
+                  onOpenMediaId={(mediaId, preview) => setSelectedMedia({ id: mediaId, preview })}
+                />
+              )}
 
-          {view === 'providers' && <ProvidersAdminView />}
+              {view === 'providers' && <ProvidersAdminView />}
 
-          {view === 'profile' && (
-            <ProfileSettingsView
-              onOpenMediaId={(mediaId, preview) => setSelectedMedia({ id: mediaId, preview })}
-              onJoinWatchParty={(code) => void handleJoinWatchParty(code)}
-            />
+              {view === 'profile' && (
+                <ProfileSettingsView
+                  onOpenMediaId={(mediaId, preview) => setSelectedMedia({ id: mediaId, preview })}
+                  onJoinWatchParty={(code) => void handleJoinWatchParty(code)}
+                />
+              )}
+            </div>
           )}
         </main>
 
-        <footer className="border-t border-[#282E3A]/60 bg-[#0D1017]/60 px-5 sm:px-10 py-8 mb-16 md:mb-0">
-          <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#777F91]">
+        <footer className="border-t border-zinc-200/80 dark:border-zinc-800/80 bg-white/70 dark:bg-[#111216]/70 px-4 sm:px-8 py-7 mb-14 md:mb-0">
+          <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500 dark:text-zinc-400">
             <div className="space-y-1.5 max-w-3xl">
-              <p className="font-display font-bold text-white">LUMINA PLAY</p>
+              <p className="font-display font-bold text-zinc-900 dark:text-white">LUMINA PLAY</p>
               <p>
-                Fontes abertas & metadados legais: Internet Archive · Library of Congress · iptv-org · Dailymotion (Embed) · Wikimedia Commons · PeerTube · NASA · TVMaze · AniList · Jikan · Kitsu · Shikimori · Cinemeta · Wikidata · KinoCheck · Ancine (dados.gov.br) · IMDb Datasets (uso não comercial) · Jellyfin.
+                Vídeo completo legal (domínio público / CC): Internet Archive · Library of Congress (National Screening Room) · Europeana · PeerTube · Vimeo Creative Commons · Biblioteca Pessoal (M3U/Jellyfin). Catálogo & metadados: TVMaze · AniList · Jikan · Kitsu · Shikimori · Anime Offline DB · Cinemeta · Wikidata · Wikipédia PT · Ancine (dados.gov.br) · IMDb Datasets (uso não comercial) · OMDb · MDBList · Fanart.tv · OpenSubtitles.
               </p>
-              <p className="text-[11px] text-[#777F91]/90">
-                Atribuições obrigatórias: Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB · Disponibilidade de streaming por Watchmode.com · Trailers por KinoCheck · Tendências via Trakt.
+              <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                Atribuições obrigatórias: Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB · Onde assistir por JustWatch (via TMDB), Watchmode.com e Streaming Availability · Calendários e ranking "Em alta no Simkl" por Simkl · Tendências e aguardados via Trakt · Trailers oficiais por KinoCheck e YouTube.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-4 shrink-0">
@@ -771,74 +1065,89 @@ const LuminaShell: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigateTo('providers')}
-                className="text-[#A8ADBD] hover:text-white cursor-pointer"
+                className="text-zinc-600 dark:text-zinc-300 hover:text-[#006FEE] dark:hover:text-white cursor-pointer"
               >
                 Central de Fontes
               </button>
-              <a href="/api/health/sources" target="_blank" rel="noopener noreferrer" className="text-[#A8ADBD] hover:text-white">
+              <a
+                href="/api/health/sources"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-zinc-600 dark:text-zinc-300 hover:text-[#006FEE] dark:hover:text-white"
+              >
                 Saúde das APIs
               </a>
-              <a href="/api/v1/docs" target="_blank" rel="noopener noreferrer" className="text-[#A8ADBD] hover:text-white">
+              <a
+                href="/api/v1/docs"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-zinc-600 dark:text-zinc-300 hover:text-[#006FEE] dark:hover:text-white"
+              >
                 API OpenAPI
               </a>
             </div>
           </div>
         </footer>
 
+        {/* Thumb-friendly Mobile Bottom Tab Bar (56px, <= 15% mobile viewport cap) */}
         {!tvMode && (
-          <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 h-16 bg-[#0D1017]/95 backdrop-blur-md border-t border-[#282E3A] grid grid-cols-5">
+          <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white/95 dark:bg-[#111216]/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-5">
             {(
               [
                 ['home', 'Início', Home],
-                ['live', 'TV ao Vivo', Radio],
+                ['releases', 'Novos', Flame],
                 ['explore', 'Explorar', Compass],
                 ['library', 'Biblioteca', FolderOpen],
                 ['profile', 'Perfil', User],
               ] as const
-            ).map(([id, label, Icon]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => navigateTo(id)}
-                className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer ${
-                  view === id ? 'text-[#A58AFF]' : 'text-[#777F91]'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{label}</span>
-              </button>
-            ))}
+            ).map(([id, label, Icon]) => {
+              const active = view === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => navigateTo(id)}
+                  className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                    active ? 'text-[#006FEE] dark:text-[#60A5FA] font-semibold' : 'text-zinc-500 dark:text-zinc-400'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </nav>
         )}
       </div>
 
-      {/* "Ver todos" Paginated Section Modal */}
+      {/* "Ver todos" Paginated Section Modal with Responsive Poster Grid */}
       {viewAll && (
-        <div className="fixed inset-0 z-40 bg-black/85 backdrop-blur-sm overflow-y-auto lumina-scroll">
-          <div className="max-w-[1440px] mx-auto px-5 sm:px-10 py-8 space-y-6">
-            <div className="flex items-start justify-between gap-4 border-b border-[#282E3A] pb-4">
+        <div className="fixed inset-0 z-40 bg-zinc-50/95 dark:bg-[#09090B]/95 backdrop-blur-md overflow-y-auto lumina-scroll">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-6">
+            <div className="flex items-start justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
               <div>
-                <h2 className="font-display text-2xl font-bold text-white">{viewAll.title}</h2>
-                {viewAll.subtitle && <p className="text-xs text-[#A8ADBD] mt-1">{viewAll.subtitle}</p>}
-                <p className="text-xs text-[#777F91] mt-1 tabular-nums">
+                <h2 className="font-display text-2xl font-bold text-zinc-950 dark:text-white">{viewAll.title}</h2>
+                {viewAll.subtitle && <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">{viewAll.subtitle}</p>}
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 tabular-nums">
                   Exibindo {viewAll.items.length} de {viewAll.total} títulos
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setViewAll(null)}
-                className="w-9 h-9 rounded-lg bg-[#141821] border border-[#282E3A] text-white inline-flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white inline-flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
               {viewAll.items.map((item) => (
                 <MediaCard
                   key={item.id}
                   item={item}
                   variant="poster"
+                  fullWidth
                   onOpenDetails={(it) => {
                     setViewAll(null);
                     setSelectedMedia({ id: it.id, preview: it });
@@ -857,7 +1166,7 @@ const LuminaShell: React.FC = () => {
                   type="button"
                   disabled={viewAll.loading}
                   onClick={() => void loadMoreViewAll()}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#7755FF] hover:bg-[#6644EE] text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#006FEE] hover:bg-[#005BC4] text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
                 >
                   {viewAll.loading && <Loader2 className="w-4 h-4 animate-spin" />}
                   Carregar mais

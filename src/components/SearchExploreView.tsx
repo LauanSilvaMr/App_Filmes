@@ -23,30 +23,34 @@ interface SearchExploreViewProps {
 }
 
 const GENRES = [
-  'Action',
-  'Adventure',
-  'Animation',
-  'Comedy',
-  'Documentary',
+  'Ação',
+  'Aventura',
+  'Animação',
+  'Anime',
+  'Comédia',
+  'Crime',
   'Drama',
-  'Horror',
-  'Sci-Fi',
-  'Science',
-  'Space',
-  'Thriller',
-  'Fantasy',
-  'Mystery',
-  'Clássicos',
+  'Fantasia',
+  'Ficção científica',
+  'Guerra',
+  'Mistério',
+  'Musical',
+  'Romance',
+  'Suspense',
+  'Terror',
+  'Faroeste',
+  'Família',
+  'Infantil',
 ];
 
 const PROVIDERS = [
   { id: 'all', label: 'Todos os provedores' },
   { id: 'internet_archive', label: 'Internet Archive' },
-  { id: 'library_of_congress', label: 'Library of Congress' },
-  { id: 'peertube', label: 'PeerTube Aberto' },
-  { id: 'dailymotion', label: 'Dailymotion (Embed)' },
-  { id: 'nasa', label: 'NASA Media' },
-  { id: 'wikimedia_commons', label: 'Wikimedia Commons' },
+  { id: 'library_of_congress', label: 'Library of Congress (Screening Room)' },
+  { id: 'peertube', label: 'PeerTube (Filmes & Animação)' },
+  { id: 'europeana', label: 'Europeana (Acervo Europeu)' },
+  { id: 'vimeo', label: 'Vimeo Creative Commons' },
+  { id: 'simkl', label: 'Simkl (Calendário & Tendências)' },
   { id: 'cinemeta', label: 'Cinemeta (Stremio)' },
   { id: 'kinocheck', label: 'KinoCheck (Trailers)' },
   { id: 'ancine', label: 'Ancine (Cinema BR)' },
@@ -58,12 +62,12 @@ const PROVIDERS = [
 
 const MOODS: { id: NonNullable<RecommendationRequest['mood']>; label: string }[] = [
   { id: 'classic', label: 'Clássico de cinema' },
-  { id: 'space', label: 'Espaço & Ciência' },
+  { id: 'space', label: 'Ficção Científica' },
   { id: 'thrill', label: 'Suspense & Mistério' },
-  { id: 'laugh', label: 'Leve & Divertido' },
-  { id: 'epic', label: 'Aventura Épica' },
-  { id: 'think', label: 'Documentário & Reflexão' },
-  { id: 'relax', label: 'Curtas para relaxar' },
+  { id: 'laugh', label: 'Comédia & Leveza' },
+  { id: 'epic', label: 'Aventura & Fantasia' },
+  { id: 'think', label: 'Drama & Reflexão' },
+  { id: 'relax', label: 'Curtas & Animação' },
 ];
 
 interface SpeechRecognitionInstance {
@@ -101,6 +105,12 @@ export const SearchExploreView: React.FC<SearchExploreViewProps> = ({
     page: 1,
     limit: 36,
   });
+
+  useEffect(() => {
+    if (initialQuery !== undefined) {
+      setFilters((prev) => (prev.query === initialQuery ? prev : { ...prev, query: initialQuery, page: 1 }));
+    }
+  }, [initialQuery]);
 
   const [results, setResults] = useState<MediaItem[]>([]);
   const [totalResults, setTotalResults] = useState(0);
@@ -397,7 +407,7 @@ export const SearchExploreView: React.FC<SearchExploreViewProps> = ({
                   setFilters((prev) => ({ ...prev, query: e.target.value, page: 1 }));
                   setShowSuggestions(true);
                 }}
-                placeholder="Buscar filmes, séries, animes, Sherlock, Sintel, espaço, ficção..."
+                placeholder="Buscar filmes, séries, animes, Sherlock, Sintel, noir, ficção científica..."
                 className="w-full pl-11 pr-12 py-3 rounded-xl bg-[#141821] border border-[#282E3A] focus:border-[#7755FF] focus:outline-none text-sm text-white placeholder:text-[#777F91]"
               />
               <button
@@ -490,7 +500,6 @@ export const SearchExploreView: React.FC<SearchExploreViewProps> = ({
                     <option value="movie">Filmes</option>
                     <option value="series">Séries</option>
                     <option value="anime">Animes</option>
-                    <option value="documentary">Documentários</option>
                     <option value="short">Curtas</option>
                   </select>
                 </label>
@@ -589,6 +598,34 @@ export const SearchExploreView: React.FC<SearchExploreViewProps> = ({
                     />
                   </label>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setFilters((p) => ({ ...p, genre: '', page: 1 }))}
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    !filters.genre
+                      ? 'bg-[#7755FF] border-[#7755FF] text-white'
+                      : 'bg-[#141821] border-[#282E3A] text-[#A8ADBD] hover:text-white'
+                  }`}
+                >
+                  Todos os gêneros
+                </button>
+                {GENRES.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setFilters((p) => ({ ...p, genre: p.genre === g ? '' : g, page: 1 }))}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      filters.genre === g
+                        ? 'bg-[#7755FF] border-[#7755FF] text-white'
+                        : 'bg-[#141821] border-[#282E3A] text-[#A8ADBD] hover:text-white'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#282E3A]">

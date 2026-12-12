@@ -102,7 +102,7 @@ service cloud.firestore {
         data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
         data.profileId is string && isValidId(data.profileId) &&
         data.mediaKey is string && data.mediaKey.size() >= 1 && data.mediaKey.size() <= 160 &&
-        data.mediaType is string && data.mediaType in ['movie', 'series', 'anime', 'documentary', 'short'] &&
+        data.mediaType is string && data.mediaType in ['movie', 'series', 'anime', 'short'] &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
         isValidOptionalString(data, 'posterUrl', 512) &&
         isValidOptionalNumber(data, 'year', 1880, 2100) &&
@@ -171,6 +171,28 @@ service cloud.firestore {
         data.category is string && data.category in ['release', 'source', 'library', 'system'] &&
         data.read is bool &&
         isValidOptionalString(data, 'mediaKey', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWatchAlert(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'mediaKey', 'mediaType', 'title', 'region', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'mediaKey', 'mediaType', 'title', 'posterUrl', 'year', 'tmdbId', 'imdbId',
+          'region', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.mediaKey is string && data.mediaKey.size() >= 1 && data.mediaKey.size() <= 160 &&
+        data.mediaType is string && data.mediaType in ['movie', 'series', 'anime', 'short'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isValidOptionalString(data, 'posterUrl', 512) &&
+        isValidOptionalNumber(data, 'year', 1880, 2100) &&
+        isValidOptionalString(data, 'tmdbId', 32) &&
+        isValidOptionalString(data, 'imdbId', 32) &&
+        data.region is string && data.region.size() >= 2 && data.region.size() <= 8 &&
+        data.status is string && data.status in ['watching', 'pending', 'available'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -327,6 +349,29 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(notificationId);
+      }
+
+      // Watch Alerts ("Me avise quando chegar ao streaming")
+      match /watch_alerts/{alertId} {
+        allow get: if isValidId(userId) && isValidId(alertId) && (isOwner(userId) || isAdmin());
+        allow list: if (isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin();
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(alertId) &&
+          isValidWatchAlert(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(alertId) &&
+          isValidWatchAlert(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().mediaKey == existing().mediaKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              existing().status != 'available' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'region', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(alertId) && (isOwner(userId) || isAdmin());
       }
     }
 

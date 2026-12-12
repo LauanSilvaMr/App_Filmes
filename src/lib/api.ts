@@ -1,16 +1,19 @@
 import type {
   AdminOverview,
   CalendarEvent,
+  ExternalIds,
   HomeSection,
-  LiveTvCatalogResponse,
   MediaDetails,
   MediaItem,
+  MediaType,
   ProviderSummary,
   RecommendationRequest,
+  ReleasesFeedResponse,
   ResolvedSource,
   SearchFilters,
   SourceRankingWeights,
   SourcesHealthResponse,
+  StreamingAlert,
   WatchPartyState,
 } from '../shared/types.ts';
 import { l4Cache } from './indexedDbCache.ts';
@@ -77,7 +80,7 @@ export const luminaApi = {
         ),
     ),
 
-  getCategory: (category: 'movies' | 'series' | 'animes' | 'documentaries' | 'playable', sub?: string) =>
+  getCategory: (category: 'movies' | 'series' | 'animes' | 'playable', sub?: string) =>
     l4Cache.getOrSetSWR(`api:cat:${category}:${sub || 'all'}`, 180, () =>
       apiJson<{ items: MediaItem[]; total: number }>(
         `/api/v1/catalog/${category}${sub ? `?sub=${encodeURIComponent(sub)}` : ''}`,
@@ -218,20 +221,45 @@ export const luminaApi = {
       method: 'POST',
     }, 35_000),
 
-  getLiveChannels: (filters?: { country?: string; category?: string; language?: string; q?: string; limit?: number }) => {
-    const qs = new URLSearchParams();
-    if (filters?.country) qs.set('country', filters.country);
-    if (filters?.category && filters.category !== 'all') qs.set('category', filters.category);
-    if (filters?.language && filters.language !== 'all') qs.set('language', filters.language);
-    if (filters?.q) qs.set('q', filters.q);
-    if (filters?.limit) qs.set('limit', String(filters.limit));
-    return apiJson<LiveTvCatalogResponse>(`/api/v1/live?${qs.toString()}`, undefined, 24_000);
+  getReleases: (region = 'BR', bypassCache = false) => {
+    const key = `api:releases:${region}`;
+    const fetcher = () =>
+      apiJson<ReleasesFeedResponse>(`/api/v1/releases?region=${encodeURIComponent(region)}`, undefined, 24_000);
+    return bypassCache ? fetcher() : l4Cache.getOrSetSWR(key, 300, fetcher);
   },
+
+  getStreamingAlerts: () => apiJson<{ alerts: StreamingAlert[] }>('/api/v1/alerts'),
+
+  createStreamingAlert: (payload: {
+    mediaId: string;
+    title: string;
+    mediaType: MediaType;
+    posterUrl?: string;
+    year?: number;
+    externalIds?: ExternalIds;
+    region?: string;
+  }) =>
+    apiJson<{ alert: StreamingAlert }>('/api/v1/alerts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteStreamingAlert: (idOrMediaId: string) =>
+    apiJson<{ ok: boolean }>(`/api/v1/alerts/${encodeURIComponent(idOrMediaId)}`, {
+      method: 'DELETE',
+    }),
+
+  checkStreamingAlerts: () =>
+    apiJson<{ ok: boolean; checked: number; newlyAvailable: StreamingAlert[]; alerts: StreamingAlert[] }>(
+      '/api/v1/alerts/check',
+      { method: 'POST' },
+      30_000,
+    ),
 
   getSourcesHealth: () => apiJson<SourcesHealthResponse>('/api/health/sources'),
 
   runJob: (jobId: string) =>
-    apiJson<{ ok: boolean; jobId: string; overview: AdminOverview }>('/api/v1/jobs/run', {
+    apiJson<{ ok: boolean; jobId: string; sources: SourcesHealthResponse }>('/api/v1/jobs/run', {
       method: 'POST',
       body: JSON.stringify({ jobId }),
     }, 45_000),

@@ -1,14 +1,72 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type Auth } from 'firebase/auth';
+import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+interface FirebaseAppletConfig {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  firestoreDatabaseId?: string;
+}
+
+const configModules = import.meta.glob<{ default: FirebaseAppletConfig }>(
+  '../../firebase-applet-config.json',
+  { eager: true },
+);
+const fileConfig: FirebaseAppletConfig =
+  Object.values(configModules)[0]?.default ?? {};
+
+const envConfig: FirebaseAppletConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || undefined,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || undefined,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || undefined,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || undefined,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || undefined,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || undefined,
+  firestoreDatabaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID || undefined,
+};
+
+const resolvedConfig: FirebaseAppletConfig = {
+  apiKey: envConfig.apiKey || fileConfig.apiKey,
+  authDomain: envConfig.authDomain || fileConfig.authDomain,
+  projectId: envConfig.projectId || fileConfig.projectId,
+  storageBucket: envConfig.storageBucket || fileConfig.storageBucket,
+  messagingSenderId: envConfig.messagingSenderId || fileConfig.messagingSenderId,
+  appId: envConfig.appId || fileConfig.appId,
+  firestoreDatabaseId: envConfig.firestoreDatabaseId || fileConfig.firestoreDatabaseId,
+};
+
+export const isFirebaseConfigured = Boolean(
+  resolvedConfig.apiKey && resolvedConfig.projectId && resolvedConfig.appId,
+);
+
+const safeInitConfig = isFirebaseConfigured
+  ? resolvedConfig
+  : {
+      apiKey: 'demo-unconfigured-key',
+      authDomain: 'localhost',
+      projectId: 'lumina-play-local',
+      appId: '1:000000000000:web:0000000000000000',
+    };
+
+const app: FirebaseApp = getApps().length ? getApp() : initializeApp(safeInitConfig);
+export const auth: Auth = getAuth(app);
+export const db: Firestore = resolvedConfig.firestoreDatabaseId
+  ? getFirestore(app, resolvedConfig.firestoreDatabaseId)
+  : getFirestore(app);
 export const googleProvider = new GoogleAuthProvider();
 
-export const signInWithGoogle = () => signInWithPopup(auth, googleProvider);
+export const signInWithGoogle = () => {
+  if (!isFirebaseConfigured) {
+    return Promise.reject(
+      new Error('Firebase não configurado. Defina as variáveis VITE_FIREBASE_* no ambiente.'),
+    );
+  }
+  return signInWithPopup(auth, googleProvider);
+};
 export const signOutUser = () => signOut(auth);
 
 export enum OperationType {
@@ -64,6 +122,7 @@ export function handleFirestoreError(
 }
 
 async function testConnection() {
+  if (!isFirebaseConfigured) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

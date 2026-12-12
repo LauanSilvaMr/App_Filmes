@@ -103,6 +103,12 @@ export class CinemetaProvider implements MediaProvider {
   private mapNormalized(item: CinemetaItem, forcedType?: 'movie' | 'series'): NormalizedTitle | null {
     const imdb = item.imdb_id || item.id;
     if (!imdb || !item.name) return null;
+    if (
+      Array.isArray(item.genres) &&
+      item.genres.some((g) => /^(documentary|news|reality-tv|talk-show|game-show|sport)$/i.test(g.trim()))
+    ) {
+      return null;
+    }
     const type = forcedType || (item.type === 'series' ? 'series' : 'movie');
     const yearMatch = (item.releaseInfo || item.year || '').match(/\b(19\d{2}|20\d{2})\b/);
     const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;

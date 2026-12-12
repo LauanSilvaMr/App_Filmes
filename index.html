@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>LUMINA PLAY — Streaming Audiovisual Aberto</title>
-    <meta name="description" content="Plataforma cinematográfica de streaming audiovisual integrando fontes abertas autorizadas, catálogo global, bibliotecas pessoais e Watch Party em tempo real." />
-    <meta property="og:title" content="LUMINA PLAY — Streaming Audiovisual Aberto" />
-    <meta property="og:description" content="Filmes, séries, documentários, animes, produções independentes e bibliotecas pessoais em uma experiência cinematográfica sem anúncios obrigatórios." />
+    <meta name="description" content="Plataforma aberta de filmes, séries e animes de ficção com vídeo completo legal em domínio público e Creative Commons, lançamentos atualizados e Watch Party em tempo real." />
+    <meta property="og:title" content="LUMINA PLAY — Filmes, Séries e Animes" />
+    <meta property="og:description" content="Filmes, séries e animes de ficção com vídeo completo legal em domínio público e Creative Commons, lançamentos atualizados e bibliotecas pessoais." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#07080C" />
+    <meta name="theme-color" content="#09090B" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -18,9 +18,18 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('lumina_theme_v1');
+          var isDark = saved ? saved === 'dark' : true;
+          document.documentElement.classList.toggle('dark', isDark);
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#07080C] text-white antialiased selection:bg-[#7755FF]/40 selection:text-white">
+  <body class="bg-zinc-50 text-zinc-950 dark:bg-[#09090B] dark:text-zinc-50 antialiased selection:bg-[#006FEE]/30 selection:text-current">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

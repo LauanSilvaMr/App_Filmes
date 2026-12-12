@@ -152,16 +152,20 @@ export class WikidataProvider implements MediaProvider {
     const cacheKey = `wd:pd:${safeLimit}`;
     return globalCache.getOrSetSWR(cacheKey, this.manifest.cacheTtlSeconds, async () => {
       const sparql = `
-        SELECT DISTINCT ?item ?itemLabel ?year ?imdb ?tmdb ?ia WHERE {
-          ?item wdt:P31 wd:Q11424 ;
-                wdt:P6216 wd:Q19652 ;
-                wdt:P345 ?imdb .
+        SELECT ?item ?itemLabel ?year ?imdb ?tmdb ?ia WHERE {
+          {
+            SELECT ?item ?imdb ?ia WHERE {
+              ?item wdt:P31 wd:Q11424 ;
+                    wdt:P6216 wd:Q19652 ;
+                    wdt:P724 ?ia ;
+                    wdt:P345 ?imdb .
+            }
+            LIMIT ${safeLimit}
+          }
           OPTIONAL { ?item wdt:P577 ?pubDate . BIND(YEAR(?pubDate) AS ?year) }
           OPTIONAL { ?item wdt:P4947 ?tmdb . }
-          OPTIONAL { ?item wdt:P724 ?ia . }
           SERVICE wikibase:label { bd:serviceParam wikibase:language "pt,en". }
         }
-        ORDER BY DESC(?ia) DESC(?year)
         LIMIT ${safeLimit}
       `;
       const rows = await this.runSparql(sparql);

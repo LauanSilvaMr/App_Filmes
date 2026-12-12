@@ -2,42 +2,55 @@ import type {
   AdminOverview,
   CalendarEvent,
   HomeSection,
-  LiveTvCatalogResponse,
   MediaDetails,
   MediaItem,
   ProviderSummary,
   RecommendationRequest,
+  ReleasesFeedResponse,
+  ReleasesSection,
   ResolvedSource,
   SearchFilters,
   SourceHealthEntry,
   SourceRankingWeights,
   SourcesHealthResponse,
+  StreamingAlert,
+  WatchProviderOffer,
 } from '../../src/shared/types.ts';
-import { addProviderLog, getAllRecentProviderLogs, getProviderMetrics, globalCache } from '../lib/cache.ts';
+import { alertsStore } from '../lib/alertsStore.ts';
+import {
+  addProviderLog,
+  getAllRecentProviderLogs,
+  getProviderMetrics,
+  globalCache,
+  SOURCE_TTL_SECONDS,
+} from '../lib/cache.ts';
 import { catalogStore } from '../lib/catalogStore.ts';
 import { AncineProvider } from './ancine.ts';
 import { AniListJikanProvider } from './anilistJikan.ts';
+import { AnimeOfflineDbProvider } from './animeOfflineDb.ts';
 import { buildProviderHealth, defaultValidateStream } from './base.ts';
 import { CinemetaProvider } from './cinemeta.ts';
-import { DailymotionProvider } from './dailymotion.ts';
+import { EuropeanaProvider } from './europeana.ts';
 import { FanartProvider } from './fanart.ts';
 import { ImdbDatasetsProvider } from './imdbDatasets.ts';
 import { InternetArchiveProvider } from './internetArchive.ts';
-import { IptvOrgProvider } from './iptvOrg.ts';
 import { KinoCheckProvider } from './kinocheck.ts';
 import { KitsuProvider } from './kitsu.ts';
 import { LibraryOfCongressProvider } from './libraryOfCongress.ts';
-import { NasaProvider } from './nasa.ts';
+import { MdbListProvider } from './mdblist.ts';
 import { OpenSubtitlesProvider } from './openSubtitles.ts';
 import { PeerTubeProvider } from './peertube.ts';
 import { ShikimoriProvider } from './shikimori.ts';
+import { SimklProvider } from './simkl.ts';
 import { StreamingAvailabilityProvider } from './streamingAvailability.ts';
 import { OmdbProvider, TmdbProvider } from './tmdbOmdb.ts';
 import { TraktProvider } from './trakt.ts';
 import { TvMazeProvider } from './tvmaze.ts';
+import { VimeoProvider } from './vimeo.ts';
 import { WatchmodeProvider } from './watchmode.ts';
 import { WikidataProvider } from './wikidata.ts';
-import { WikimediaCommonsProvider } from './wikimedia.ts';
+import { WikipediaPtProvider } from './wikipediaPt.ts';
+import { YouTubeProvider } from './youtube.ts';
 
 export const DEFAULT_SOURCE_WEIGHTS: SourceRankingWeights = {
   stability: 25,
@@ -50,16 +63,14 @@ export const DEFAULT_SOURCE_WEIGHTS: SourceRankingWeights = {
 
 const PT_EN_SYNONYMS: Record<string, string[]> = {
   ficcao: ['sci-fi', 'science fiction', 'scifi'],
-  espaco: ['space', 'cosmos', 'nasa', 'apollo', 'mars'],
+  espaco: ['space', 'cosmos', 'scifi'],
   terror: ['horror', 'thriller'],
   comedia: ['comedy', 'humor'],
   animacao: ['animation', 'cartoon', 'anime'],
   acao: ['action', 'adventure'],
   aventura: ['adventure', 'action'],
-  guerra: ['war', 'history'],
-  historia: ['history', 'historical', 'documentary'],
-  documentario: ['documentary', 'docs'],
-  ciencia: ['science', 'space', 'nasa'],
+  guerra: ['war', 'battle'],
+  faroeste: ['western', 'cowboy'],
   suspense: ['thriller', 'mystery', 'noir'],
   misterio: ['mystery', 'detective', 'sherlock'],
   classico: ['classic', 'vintage', 'noir'],
@@ -117,7 +128,9 @@ function computeFuzzyMatchScore(item: MediaItem, normQuery: string, expandedTerm
   const hayTitle = normalizeStr(
     [item.title, item.originalTitle, item.romanizedTitle, ...(item.alternativeTitles || [])].filter(Boolean).join(' '),
   );
-  const hayMeta = normalizeStr([...item.genres, item.synopsis.slice(0, 180), item.providerName, item.parentSeriesTitle || ''].join(' '));
+  const hayMeta = normalizeStr(
+    [...item.genres, item.synopsis.slice(0, 180), item.providerName, item.parentSeriesTitle || ''].join(' '),
+  );
 
   if (hayTitle === normQuery) return 100;
   if (hayTitle.startsWith(normQuery)) return 85;
@@ -155,6 +168,74 @@ function isWithinReleaseWindow(releaseDate: string | undefined, windowDays: numb
   const now = Date.now();
   const diffDays = (now - parsed) / 86_400_000;
   return diffDays >= -2 && diffDays <= windowDays;
+}
+
+function computeCountdownDays(releaseDate?: string): number | undefined {
+  if (!releaseDate) return undefined;
+  const parsed = Date.parse(releaseDate);
+  if (!Number.isFinite(parsed)) return undefined;
+  const diff = Math.ceil((parsed - Date.now()) / 86_400_000);
+  return diff >= 0 && diff <= 365 ? diff : undefined;
+}
+
+function looksLikePortuguese(text?: string): boolean {
+  if (!text || text.trim().length < 40) return false;
+  return /[ãõçáéíóúâêô]|\b(filme|série|história|quando|sobre|entre|após|para|com|uma)\b/i.test(text);
+}
+
+function mergeWatchProviders(existing: WatchProviderOffer[] = [], incoming: WatchProviderOffer[] = []): WatchProviderOffer[] {
+  const seen = new Map<string, WatchProviderOffer>();
+  for (const offer of [...existing, ...incoming]) {
+    if (!offer.name) continue;
+    const key = `${offer.name.toLowerCase().trim()}:${offer.type}`;
+    const prev = seen.get(key);
+    if (!prev) {
+      seen.set(key, offer);
+    } else {
+      seen.set(key, {
+        ...prev,
+        logo: prev.logo || offer.logo,
+        deeplink: prev.deeplink || offer.deeplink,
+        source: prev.source || offer.source,
+      });
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function dedupeReleaseItems(items: MediaItem[], limit = 18): MediaItem[] {
+  const byKey = new Map<string, MediaItem>();
+  for (const item of items) {
+    const extKey = item.externalIds.imdbId
+      ? `imdb:${item.externalIds.imdbId}`
+      : item.externalIds.tmdbId
+        ? `tmdb:${item.mediaType}:${item.externalIds.tmdbId}`
+        : item.externalIds.anilistId
+          ? `al:${item.externalIds.anilistId}`
+          : item.externalIds.simklId
+            ? `simkl:${item.externalIds.simklId}`
+            : `t:${normalizeStr(item.title)}:${item.year || ''}`;
+    const existing = byKey.get(extKey);
+    if (!existing) {
+      byKey.set(extKey, item);
+    } else {
+      byKey.set(extKey, {
+        ...existing,
+        posterUrl: existing.posterUrl || item.posterUrl,
+        backdropUrl: existing.backdropUrl || item.backdropUrl,
+        releaseDate: existing.releaseDate || item.releaseDate,
+        countdownDays: existing.countdownDays ?? item.countdownDays,
+        leavingDate: existing.leavingDate || item.leavingDate,
+        leavingService: existing.leavingService || item.leavingService,
+        rating: existing.rating ?? item.rating,
+        ratings: { ...(item.ratings || {}), ...(existing.ratings || {}) },
+        watchProviders: mergeWatchProviders(existing.watchProviders, item.watchProviders),
+        externalIds: { ...item.externalIds, ...existing.externalIds },
+        provenance: Array.from(new Set([...existing.provenance, ...item.provenance])),
+      });
+    }
+  }
+  return Array.from(byKey.values()).slice(0, limit);
 }
 
 function computePercentiles(samples: number[]): { p50: number; p95: number; p99: number } {
@@ -265,31 +346,34 @@ export function rankSources(
 const VERIFIED_IA_SERIES_IDS = ['SherlockHolmes1954', 'Bonanza_pd'];
 
 class ProviderEngine {
-  // Provedores originais preservados
+  // Vídeo completo legal (domínio público / Creative Commons — estritamente filmes/séries/animações)
   public readonly internetArchive = new InternetArchiveProvider();
-  public readonly wikimedia = new WikimediaCommonsProvider();
   public readonly peertube = new PeerTubeProvider();
-  public readonly nasa = new NasaProvider();
+  public readonly libraryOfCongress = new LibraryOfCongressProvider();
+  public readonly europeana = new EuropeanaProvider();
+  public readonly vimeo = new VimeoProvider();
+
+  // Catálogo, séries, animes & metadados (sem chave / com fallback em cascata)
   public readonly tvmaze = new TvMazeProvider();
   public readonly anilist = new AniListJikanProvider();
-  public readonly tmdb = new TmdbProvider();
-  public readonly omdb = new OmdbProvider();
-
-  // Novos provedores gratuitos — vídeo completo / TV ao Vivo / embed oficial
-  public readonly libraryOfCongress = new LibraryOfCongressProvider();
-  public readonly iptvOrg = new IptvOrgProvider();
-  public readonly dailymotion = new DailymotionProvider();
-
-  // Novos provedores gratuitos — catálogo, fallbacks de anime, trailers e datasets
   public readonly kitsu = new KitsuProvider();
   public readonly shikimori = new ShikimoriProvider();
+  public readonly animeOfflineDb = new AnimeOfflineDbProvider();
   public readonly cinemeta = new CinemetaProvider();
   public readonly wikidata = new WikidataProvider();
-  public readonly kinocheck = new KinoCheckProvider();
+  public readonly wikipediaPt = new WikipediaPtProvider();
   public readonly imdbDatasets = new ImdbDatasetsProvider();
   public readonly ancine = new AncineProvider();
+  public readonly simkl = new SimklProvider();
 
-  // Novos provedores opcionais com chave (standby até configurar no .env do servidor)
+  // Trailers oficiais
+  public readonly kinocheck = new KinoCheckProvider();
+  public readonly youtube = new YouTubeProvider();
+
+  // Lançamentos, disponibilidade e enriquecimento (chaves opcionais em standby no .env do servidor)
+  public readonly tmdb = new TmdbProvider();
+  public readonly omdb = new OmdbProvider();
+  public readonly mdblist = new MdbListProvider();
   public readonly trakt = new TraktProvider();
   public readonly watchmode = new WatchmodeProvider();
   public readonly streamingAvailability = new StreamingAvailabilityProvider();
@@ -303,32 +387,34 @@ class ProviderEngine {
   private hourlyStats: { label: string; requests: number; cacheHits: number; errors: number; avgMs: number }[] = [];
   private bootstrapPromise: Promise<void> | null = null;
   private hourlyTimer: NodeJS.Timeout | null = null;
+  private providers12hTimer: NodeJS.Timeout | null = null;
   private dailyTimer: NodeJS.Timeout | null = null;
+
   private scheduledJobs = [
     {
-      id: 'hourly_trends_calendar',
-      name: 'Tendências e Calendário (Hora em Hora)',
+      id: 'releases_hourly',
+      name: 'Lançamentos, Calendários e Tendências (1h)',
       intervalHours: 1,
       lastRunAt: null as string | null,
       status: 'idle' as 'idle' | 'running' | 'ok' | 'error',
     },
     {
-      id: 'sync_incremental',
-      name: 'Sincronização Incremental Multi-Provedor',
-      intervalHours: 6,
+      id: 'providers_12h',
+      name: 'Provedores de Streaming e Mudanças BR (12h)',
+      intervalHours: 12,
       lastRunAt: null as string | null,
       status: 'idle' as 'idle' | 'running' | 'ok' | 'error',
     },
     {
-      id: 'daily_datasets_channels',
-      name: 'Datasets IMDb, Canais iptv-org e Ancine (Diário)',
+      id: 'watch_alerts_daily',
+      name: 'Alertas "Me avise quando chegar ao streaming" (24h)',
       intervalHours: 24,
       lastRunAt: null as string | null,
       status: 'idle' as 'idle' | 'running' | 'ok' | 'error',
     },
     {
-      id: 'cleanup_cache',
-      name: 'Limpeza Preventiva de Cache',
+      id: 'datasets_daily',
+      name: 'Datasets Diários (IMDb, Ancine e Anime Offline DB) (24h)',
       intervalHours: 24,
       lastRunAt: null as string | null,
       status: 'idle' as 'idle' | 'running' | 'ok' | 'error',
@@ -339,22 +425,25 @@ class ProviderEngine {
     return [
       this.internetArchive,
       this.peertube,
-      this.nasa,
-      this.wikimedia,
       this.libraryOfCongress,
-      this.iptvOrg,
-      this.dailymotion,
+      this.europeana,
+      this.vimeo,
       this.tvmaze,
       this.anilist,
       this.kitsu,
       this.shikimori,
+      this.animeOfflineDb,
       this.cinemeta,
       this.wikidata,
+      this.wikipediaPt,
       this.kinocheck,
+      this.youtube,
       this.imdbDatasets,
       this.ancine,
+      this.simkl,
       this.tmdb,
       this.omdb,
+      this.mdblist,
       this.trakt,
       this.watchmode,
       this.streamingAvailability,
@@ -364,26 +453,48 @@ class ProviderEngine {
   }
 
   async initializeAll(): Promise<void> {
+    catalogStore.setExternalIdEnricher((item) => {
+      if (item.mediaType !== 'anime') return item;
+      const matched = this.animeOfflineDb.crossReference(item.externalIds, item.originalTitle || item.title);
+      if (!matched.anilistId && !matched.malId && !matched.kitsuId) return item;
+      return {
+        ...item,
+        externalIds: {
+          ...item.externalIds,
+          ...matched,
+        },
+      };
+    });
+
     await Promise.allSettled(this.allProviders().map((p) => p.initialize()));
     this.recordTimeseriesPoint(0);
 
-    // Ensure initial catalog hydration runs in background (non-blocking for HTTP startup)
+    // Non-blocking background catalog hydration
     this.bootstrapPromise = this.hydrateInitialCatalog().catch((err) => {
       console.error('Non-fatal initial catalog hydration error:', err);
     });
 
-    // Cron horário: tendências (Trakt/Cinemeta/AniList/KinoCheck) + calendário (TVMaze/AniList/Trakt)
+    // Cron horário (1h): lançamentos, calendários e tendências
     if (!this.hourlyTimer) {
       this.hourlyTimer = setInterval(() => {
-        void this.runScheduledSync('hourly_trends_calendar');
+        void this.runScheduledSync('releases_hourly');
       }, 3600_000);
       this.hourlyTimer.unref();
     }
 
-    // Cron diário: canais iptv-org, IMDb Datasets .tsv.gz, Ancine BR e Wikidata domínio público
+    // Cron 12h: provedores BR e chegadas/saídas de catálogo
+    if (!this.providers12hTimer) {
+      this.providers12hTimer = setInterval(() => {
+        void this.runScheduledSync('providers_12h');
+      }, 12 * 3600_000);
+      this.providers12hTimer.unref();
+    }
+
+    // Cron diário (24h): alertas + datasets
     if (!this.dailyTimer) {
       this.dailyTimer = setInterval(() => {
-        void this.runScheduledSync('daily_datasets_channels');
+        void this.runScheduledSync('watch_alerts_daily');
+        void this.runScheduledSync('datasets_daily');
       }, 24 * 3600_000);
       this.dailyTimer.unref();
     }
@@ -403,45 +514,40 @@ class ProviderEngine {
   private async hydrateInitialCatalog(): Promise<void> {
     const nowIso = new Date().toISOString();
     const tasks = [
+      // Vídeo completo legal (estritamente ficção: filmes, séries clássicas e animações)
       this.internetArchive.getCatalog('blender_open', 8, 1),
       this.internetArchive.getTrending(24, 1),
-      this.internetArchive.getCatalog('documentaries', 18, 1),
       this.internetArchive.getCatalog('animation', 16, 1),
       this.internetArchive.getCatalog('classic_tv', 14, 1),
       this.internetArchive.getCatalog('brazilian', 14, 1),
-      this.internetArchive.getCatalog('recent_added', 16, 1),
-      this.nasa.getCatalog('James Webb Apollo Mars Artemis', 18, 1),
-      this.peertube.getTrending(20, 1, '-views'),
-      this.peertube.getTrending(16, 1, '-publishedAt'),
-      this.wikimedia.getCatalog('documentary', 16, 1),
+      this.internetArchive.getCatalog('scifi', 14, 1),
+      this.internetArchive.getCatalog('noir', 14, 1),
+      this.peertube.getTrending(18, 1, '-views'),
+      this.peertube.getTrending(14, 1, '-publishedAt'),
+      this.libraryOfCongress.getCatalog('films', 14, 1),
+      this.europeana.getCatalog('films', 12, 1),
+      this.vimeo.getCatalog('films', 12, 1),
+      // Catálogo, séries, animes & lançamentos
       this.tvmaze.getShowsPage(0, 36),
       this.anilist.getTrending(20, 1),
+      this.anilist.getCurrentSeason(18),
       this.anilist.getCatalog('upcoming', 16, 1),
-      this.anilist.getCatalog('season', 16, 1),
-      this.tmdb.getNowPlayingBR(1, 20),
-      this.tmdb.getUpcomingBR(1, 16),
-      this.tmdb.discoverRecent('movie', {
-        dateGte: new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10),
-        dateLte: nowIso.slice(0, 10),
-        page: 1,
-        region: 'BR',
-        limit: 20,
-      }),
-      this.tmdb.discoverRecent('tv', {
-        dateGte: new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10),
-        dateLte: nowIso.slice(0, 10),
-        page: 1,
-        region: 'BR',
-        limit: 16,
-      }),
-      // Novas fontes gratuitas e opcionais
-      this.libraryOfCongress.getCatalog('films', 14, 1),
       this.cinemeta.getTopCatalog('movie', 20, 1),
       this.cinemeta.getTopCatalog('series', 20, 1),
       this.kinocheck.getLatestTrailers(18),
       this.ancine.getCatalog('br', 18),
       this.wikidata.getCatalog('public_domain', 12),
+      this.simkl.getTrendingToday(20),
+      this.simkl.getMovieReleasesCalendar(16),
+      // Fontes de lançamentos com chave (executam somente se configuradas)
+      this.tmdb.getNowPlayingBR(1, 20),
+      this.tmdb.getUpcomingBR(1, 16),
+      this.tmdb.getDigitalReleasesBR(16, 30),
+      this.tmdb.getNewSeriesDiscover(16, 30),
+      this.tmdb.getBrazilianCinema(16),
+      this.tmdb.getTrending(16, 1),
       this.trakt.getTrending(16),
+      this.trakt.getAnticipated(16),
     ];
 
     const settled = await Promise.allSettled(tasks);
@@ -455,7 +561,7 @@ class ProviderEngine {
       catalogStore.upsertBatch(collected);
     }
 
-    // Hydrate verified multi-episode public-domain series (e.g. Sherlock Holmes 1954 — 39 real playable MP4 episodes!)
+    // Hydrate verified multi-episode public-domain series (Sherlock Holmes 1954, Bonanza)
     const seriesDetailsRes = await Promise.allSettled(
       VERIFIED_IA_SERIES_IDS.map((id) => this.internetArchive.getDetails(id)),
     );
@@ -507,11 +613,9 @@ class ProviderEngine {
     }
     if (seriesItems.length > 0) catalogStore.upsertBatch(seriesItems);
 
-    // Fetch recent broadcast/web episodes from TVMaze + combine with playable classic TV episodes
     const tvEpisodesRes = await this.tvmaze.getRecentEpisodes(24).catch(() => []);
     catalogStore.upsertEpisodes([...playableEpisodeCards, ...tvEpisodesRes]);
 
-    // Initialize sync cursors for each provider at page 1
     const stats = catalogStore.getStats();
     for (const p of this.allProviders()) {
       const m = p.getManifest();
@@ -520,13 +624,13 @@ class ProviderEngine {
       catalogStore.updateSyncState(m.id, {
         page: Math.max(1, cur.page),
         lastRunAt: nowIso,
-        nextRunAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
+        nextRunAt: new Date(Date.now() + m.syncIntervalHours * 3600_000).toISOString(),
         totalImported: Math.max(cur.totalImported, imported),
         status: m.requiresKey && !m.keyConfigured ? 'needs_key' : imported > 0 ? 'ok' : cur.status,
       });
     }
 
-    const job = this.scheduledJobs.find((j) => j.id === 'sync_incremental');
+    const job = this.scheduledJobs.find((j) => j.id === 'hourly_releases_calendar');
     if (job) {
       job.lastRunAt = nowIso;
       job.status = 'ok';
@@ -535,9 +639,309 @@ class ProviderEngine {
   }
 
   /**
-   * Incremental, paginated, resumable, idempotent catalog expansion.
-   * Advances each provider's persisted page cursor without duplicating items or wiping existing data on error.
+   * Módulo LANÇAMENTOS — 9 seções sempre atualizadas (cache 1h).
    */
+  async getReleasesFeed(region = 'BR'): Promise<ReleasesFeedResponse> {
+    await this.ensureHydrated();
+    const safeRegion = (region || 'BR').toUpperCase().slice(0, 4);
+    const cacheKey = `releases:feed:${safeRegion}`;
+
+    return globalCache.getOrSetSWR(cacheKey, SOURCE_TTL_SECONDS.releases, async () => {
+      const [
+        tmdbNowPlaying,
+        tmdbDigital,
+        tmdbUpcoming,
+        tmdbAiringToday,
+        tmdbOnTheAir,
+        traktAnticipated,
+        traktUpcomingMovies,
+        traktNewPremieres,
+        simklTrending,
+        simklMovies,
+        simklTv,
+        simklAnime,
+        watchmodeReleases,
+        saNewBR,
+        saExpiringBR,
+        anilistSeason,
+        anilistAiring,
+        tvmazeRecentEps,
+      ] = await Promise.allSettled([
+        this.tmdb.getNowPlayingBR(1, 18),
+        this.tmdb.getDigitalReleasesBR(18, 21),
+        this.tmdb.getUpcomingBR(1, 18),
+        this.tmdb.getTvAiringToday(14),
+        this.tmdb.getTvOnTheAir(14),
+        this.trakt.getAnticipated(18),
+        this.trakt.getUpcomingMoviesCalendar(45, 16),
+        this.trakt.getNewSeriesPremieres(14, 16),
+        this.simkl.getTrendingToday(20),
+        this.simkl.getMovieReleasesCalendar(18),
+        this.simkl.getTvCalendar(20),
+        this.simkl.getAnimeCalendar(16),
+        this.watchmode.getRecentStreamingReleases(18),
+        this.streamingAvailability.getCatalogChangesBR('new', 16),
+        this.streamingAvailability.getCatalogChangesBR('expiring', 16),
+        this.anilist.getCurrentSeason(18),
+        this.anilist.getAiringScheduleItems(7, 16),
+        this.tvmaze.getRecentEpisodes(18),
+      ]);
+
+      const pick = (r: PromiseSettledResult<MediaItem[]>): MediaItem[] =>
+        r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : [];
+
+      const allCatalog = catalogStore.getAllItems();
+      const freshItemsToPersist: MediaItem[] = [
+        ...pick(tmdbNowPlaying),
+        ...pick(tmdbDigital),
+        ...pick(tmdbUpcoming),
+        ...pick(tmdbAiringToday),
+        ...pick(tmdbOnTheAir),
+        ...pick(traktAnticipated),
+        ...pick(traktUpcomingMovies),
+        ...pick(traktNewPremieres),
+        ...pick(simklTrending),
+        ...pick(simklMovies),
+        ...pick(simklTv),
+        ...pick(simklAnime),
+        ...pick(watchmodeReleases),
+        ...pick(saNewBR),
+        ...pick(saExpiringBR),
+        ...pick(anilistSeason),
+      ];
+      if (freshItemsToPersist.length > 0) {
+        catalogStore.upsertBatch(freshItemsToPersist);
+      }
+
+      // 1) Nos cinemas agora (BR)
+      const ancineRecent = allCatalog.filter((i) => i.providerId === 'ancine').slice(0, 12);
+      const cinemetaTopMovies = allCatalog
+        .filter((i) => i.providerId === 'cinemeta' && i.mediaType === 'movie' && (i.year || 0) >= new Date().getFullYear() - 1)
+        .slice(0, 12);
+      const inTheaters = dedupeReleaseItems(
+        [...pick(tmdbNowPlaying), ...ancineRecent, ...cinemetaTopMovies],
+        18,
+      );
+
+      // 2) Chegou no streaming esta semana
+      const streamingWeekRaw = [
+        ...pick(tmdbDigital),
+        ...pick(watchmodeReleases),
+        ...pick(saNewBR),
+        ...allCatalog.filter((i) => i.providerId === 'cinemeta' && (i.year || 0) >= new Date().getFullYear() - 1).slice(0, 10),
+      ];
+      const streamingThisWeek = dedupeReleaseItems(streamingWeekRaw, 18);
+
+      // 3) Em breve (com contagem regressiva em dias)
+      const comingSoonRaw = [
+        ...pick(tmdbUpcoming),
+        ...pick(traktUpcomingMovies),
+        ...pick(simklMovies),
+        ...allCatalog.filter((i) => i.isUpcoming === true),
+      ].map((item) => ({
+        ...item,
+        isUpcoming: true,
+        countdownDays: item.countdownDays ?? computeCountdownDays(item.releaseDate),
+      }));
+      const comingSoon = dedupeReleaseItems(
+        comingSoonRaw.sort((a, b) => (a.countdownDays ?? 999) - (b.countdownDays ?? 999)),
+        18,
+      );
+
+      // 4) Novos episódios hoje / esta semana
+      const newEpisodes = dedupeReleaseItems(
+        [
+          ...pick(tmdbAiringToday),
+          ...pick(tvmazeRecentEps),
+          ...pick(simklTv),
+          ...pick(anilistAiring),
+          ...pick(tmdbOnTheAir),
+        ],
+        20,
+      );
+
+      // 5) Estreias de séries
+      const simklSeriesPremieres = pick(simklTv).filter((i) => !i.episodeBadge || i.episodeBadge.startsWith('T01'));
+      const tvmazeRecentSeries = allCatalog
+        .filter((i) => i.providerId === 'tvmaze' && i.mediaType === 'series' && (i.year || 0) >= new Date().getFullYear() - 1)
+        .slice(0, 12);
+      const seriesPremieres = dedupeReleaseItems(
+        [...pick(traktNewPremieres), ...simklSeriesPremieres, ...pick(tmdbOnTheAir), ...tvmazeRecentSeries],
+        18,
+      );
+
+      // 6) Mais aguardados (Trakt anticipated)
+      const traktAntList = pick(traktAnticipated);
+      const mostAnticipated = dedupeReleaseItems(
+        traktAntList.length > 0
+          ? traktAntList
+          : [...comingSoon.slice(0, 8), ...allCatalog.filter((i) => i.mediaType === 'anime' && i.isUpcoming).slice(0, 8)],
+        18,
+      );
+
+      // 7) Em alta no Simkl (seção citando Simkl explicitamente)
+      const simklTrendingItems = dedupeReleaseItems(pick(simklTrending), 20);
+
+      // 8) Animes da temporada
+      const seasonAnimes = dedupeReleaseItems(
+        [...pick(anilistSeason), ...pick(simklAnime), ...pick(anilistAiring)],
+        18,
+      );
+
+      // 9) Vai sair do catálogo (avisos de saída)
+      const leavingSoon = dedupeReleaseItems(pick(saExpiringBR), 16);
+
+      const sections: ReleasesSection[] = [
+        {
+          id: 'in_theaters_br',
+          title: 'Nos cinemas agora (BR)',
+          subtitle: 'Estreias e filmes em cartaz no Brasil (TMDB region=BR & Ancine)',
+          items: inTheaters,
+          sourceAttribution: 'TMDB (region=BR) • Ancine (dados.gov.br)',
+          emptyHint: !this.tmdb.getManifest().keyConfigured
+            ? 'Configure TMDB_API_KEY no servidor para obter a lista completa de cartaz BR em tempo real.'
+            : undefined,
+        },
+        {
+          id: 'streaming_this_week',
+          title: 'Chegou no streaming esta semana',
+          subtitle: 'Lançamentos digitais e novidades recém-adicionadas aos catálogos de streaming no BR',
+          items: streamingThisWeek,
+          sourceAttribution: 'TMDB • Watchmode • Streaming Availability',
+          emptyHint:
+            streamingThisWeek.length === 0
+              ? 'Configure TMDB_API_KEY, WATCHMODE_API_KEY ou STREAMING_AVAILABILITY_KEY para acompanhar chegadas semanais.'
+              : undefined,
+        },
+        {
+          id: 'coming_soon',
+          title: 'Em breve',
+          subtitle: 'Próximas estreias de cinema e digital com contagem regressiva de dias',
+          items: comingSoon,
+          sourceAttribution: 'TMDB • Trakt • Simkl',
+        },
+        {
+          id: 'new_episodes',
+          title: 'Novos episódios hoje / esta semana',
+          subtitle: 'Grade diária e semanal de séries e animes com novos capítulos no ar',
+          items: newEpisodes,
+          sourceAttribution: 'TVMaze • TMDB • Simkl • AniList',
+        },
+        {
+          id: 'series_premieres',
+          title: 'Estreias de séries',
+          subtitle: 'Novas séries e primeiras temporadas chegando às telas',
+          items: seriesPremieres,
+          sourceAttribution: 'Trakt • Simkl • TMDB • TVMaze',
+        },
+        {
+          id: 'most_anticipated',
+          title: 'Mais aguardados',
+          subtitle: 'Os filmes e séries com maior expectativa da comunidade global',
+          items: mostAnticipated,
+          sourceAttribution: traktAntList.length > 0 ? 'Trakt (anticipated)' : 'Trakt (standby) • Simkl • AniList',
+          emptyHint: !this.trakt.getManifest().keyConfigured
+            ? 'Defina TRAKT_CLIENT_ID no servidor para ativar o ranking oficial Trakt Anticipated.'
+            : undefined,
+        },
+        {
+          id: 'simkl_trending',
+          title: 'Em alta no Simkl',
+          subtitle: 'Ranking diário de tendências globais em cinema, séries e animes — dados por Simkl',
+          items: simklTrendingItems,
+          sourceAttribution: 'Simkl (data.simkl.in)',
+        },
+        {
+          id: 'season_animes',
+          title: 'Animes da temporada',
+          subtitle: 'Temporada atual em exibição e calendário de episódios (AniList & Simkl)',
+          items: seasonAnimes,
+          sourceAttribution: 'AniList (fallback Jikan/Kitsu/Shikimori) • Simkl',
+        },
+        {
+          id: 'leaving_soon',
+          title: 'Vai sair do catálogo',
+          subtitle: 'Avisos de títulos com remoção programada nos serviços de streaming no Brasil',
+          items: leavingSoon,
+          sourceAttribution: 'Streaming Availability (BR)',
+          emptyHint: !this.streamingAvailability.getManifest().keyConfigured
+            ? 'Configure STREAMING_AVAILABILITY_KEY no servidor para receber avisos de títulos saindo dos catálogos BR.'
+            : 'Nenhum título com saída iminente reportada hoje no Brasil.',
+        },
+      ];
+
+      return {
+        generatedAt: new Date().toISOString(),
+        region: safeRegion,
+        sections,
+      };
+    });
+  }
+
+  /**
+   * Verifica todos os alertas ativos ("Me avise quando chegar ao streaming") contra provedores BR.
+   * Chamado pelo job diário e também sob demanda via POST /api/v1/alerts/check.
+   */
+  async checkStreamingAlerts(): Promise<{ checked: number; newlyAvailable: StreamingAlert[] }> {
+    const watching = alertsStore.getWatchingAlerts();
+    const newlyAvailable: StreamingAlert[] = [];
+
+    for (const alert of watching) {
+      const mediaType: 'movie' | 'tv' = alert.mediaType === 'series' || alert.mediaType === 'anime' ? 'tv' : 'movie';
+      const [tmdbProviders, wmOffers, saOffers] = await Promise.allSettled([
+        alert.externalIds.tmdbId
+          ? this.tmdb.getWatchProvidersBR(mediaType, alert.externalIds.tmdbId)
+          : Promise.resolve([]),
+        this.watchmode.getAvailabilityForTitle({
+          imdbId: alert.externalIds.imdbId,
+          tmdbId: alert.externalIds.tmdbId,
+          title: alert.title,
+          region: alert.region || 'BR',
+        }),
+        this.streamingAvailability.getAvailabilityForTitle({
+          imdbId: alert.externalIds.imdbId,
+          tmdbId: alert.externalIds.tmdbId,
+          mediaType: mediaType === 'tv' ? 'series' : 'movie',
+          country: (alert.region || 'br').toLowerCase(),
+        }),
+      ]);
+
+      const merged = mergeWatchProviders(
+        tmdbProviders.status === 'fulfilled' ? tmdbProviders.value : [],
+        [
+          ...(wmOffers.status === 'fulfilled'
+            ? wmOffers.value.map((o) => ({
+                name: o.name,
+                type: o.type,
+                deeplink: o.url,
+                region: alert.region || 'BR',
+                source: o.provider,
+              }))
+            : []),
+          ...(saOffers.status === 'fulfilled'
+            ? saOffers.value.map((o) => ({
+                name: o.name,
+                logo: o.logo,
+                type: o.type,
+                deeplink: o.url,
+                region: alert.region || 'BR',
+                source: o.provider,
+              }))
+            : []),
+        ],
+      );
+
+      if (merged.length > 0) {
+        const updated = alertsStore.markAvailable(alert.id, merged);
+        if (updated) newlyAvailable.push(updated);
+      } else {
+        alertsStore.touchChecked(alert.id);
+      }
+    }
+
+    return { checked: watching.length, newlyAvailable };
+  }
+
   async syncIncremental(
     providerId?: string,
     pagesToFetch = 1,
@@ -551,9 +955,10 @@ class ProviderEngine {
     providersSynced: { providerId: string; pageFetched: number; inserted: number; updated: number; status: string; error?: string }[];
   }> {
     const beforeTotal = catalogStore.getAllItems().length;
-    const targetIds = providerId && providerId !== 'all'
-      ? [providerId]
-      : ['internet_archive', 'peertube', 'nasa', 'wikimedia_commons', 'tvmaze', 'anilist', 'tmdb'];
+    const targetIds =
+      providerId && providerId !== 'all'
+        ? [providerId]
+        : ['internet_archive', 'peertube', 'library_of_congress', 'europeana', 'vimeo', 'tvmaze', 'anilist', 'simkl', 'tmdb'];
 
     let totalInserted = 0;
     let totalUpdated = 0;
@@ -565,11 +970,12 @@ class ProviderEngine {
     for (const pid of targetIds) {
       const st = catalogStore.getSyncState(pid);
       let nextPage = typeof resetToPage === 'number' && resetToPage >= 1 ? resetToPage : Math.max(1, st.page + 1);
-      if (nextPage > 15) nextPage = 1; // wrap cleanly around deep catalog pages
+      if (nextPage > 15) nextPage = 1;
 
-      // Skip unconfigured keyed providers honestly
-      if (pid === 'tmdb' && !this.tmdb.getManifest().keyConfigured) {
-        catalogStore.updateSyncState(pid, { status: 'needs_key', lastError: 'TMDB_API_KEY não configurada.' });
+      const providerObj = this.allProviders().find((p) => p.id === pid);
+      const manifest = providerObj?.getManifest();
+      if (manifest?.requiresKey && !manifest.keyConfigured) {
+        catalogStore.updateSyncState(pid, { status: 'needs_key', lastError: 'Chave de API não configurada.' });
         providersSynced.push({ providerId: pid, pageFetched: 0, inserted: 0, updated: 0, status: 'needs_key' });
         continue;
       }
@@ -588,7 +994,7 @@ class ProviderEngine {
           if (pid === 'internet_archive') {
             const [r1, r2, r3, r4] = await Promise.allSettled([
               this.internetArchive.getTrending(24, pNum),
-              this.internetArchive.getCatalog('documentaries', 18, pNum),
+              this.internetArchive.getCatalog('animation', 16, pNum),
               this.internetArchive.getCatalog('classic_tv', 14, pNum),
               this.internetArchive.getCatalog('scifi', 16, pNum),
             ]);
@@ -607,10 +1013,12 @@ class ProviderEngine {
               ...(r1.status === 'fulfilled' ? r1.value : []),
               ...(r2.status === 'fulfilled' ? r2.value : []),
             ];
-          } else if (pid === 'nasa') {
-            batch = await this.nasa.getCatalog('space earth cosmos telescope mission', 20, pNum);
-          } else if (pid === 'wikimedia_commons') {
-            batch = await this.wikimedia.getCatalog('documentary', 18, pNum);
+          } else if (pid === 'library_of_congress') {
+            batch = await this.libraryOfCongress.getCatalog('films', 16, pNum);
+          } else if (pid === 'europeana') {
+            batch = await this.europeana.getCatalog('films', 14, pNum);
+          } else if (pid === 'vimeo') {
+            batch = await this.vimeo.getCatalog('films', 14, pNum);
           } else if (pid === 'tvmaze') {
             const [showsRes, epRes] = await Promise.allSettled([
               this.tvmaze.getShowsPage(Math.max(0, pNum - 1), 40),
@@ -629,20 +1037,25 @@ class ProviderEngine {
               ...(r1.status === 'fulfilled' ? r1.value : []),
               ...(r2.status === 'fulfilled' ? r2.value : []),
             ];
+          } else if (pid === 'simkl') {
+            const [r1, r2] = await Promise.allSettled([
+              this.simkl.getTrendingToday(20),
+              this.simkl.getMovieReleasesCalendar(16),
+            ]);
+            batch = [
+              ...(r1.status === 'fulfilled' ? r1.value : []),
+              ...(r2.status === 'fulfilled' ? r2.value : []),
+            ];
           } else if (pid === 'tmdb') {
-            const since90 = new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10);
-            const todayIso = new Date().toISOString().slice(0, 10);
-            const [r1, r2, r3, r4] = await Promise.allSettled([
+            const [r1, r2, r3] = await Promise.allSettled([
               this.tmdb.getNowPlayingBR(pNum, 20),
               this.tmdb.getUpcomingBR(pNum, 20),
-              this.tmdb.discoverRecent('movie', { dateGte: since90, dateLte: todayIso, page: pNum, region: 'BR', limit: 20 }),
-              this.tmdb.discoverRecent('tv', { dateGte: since90, dateLte: todayIso, page: pNum, region: 'BR', limit: 16 }),
+              this.tmdb.getDigitalReleasesBR(20, 21),
             ]);
             batch = [
               ...(r1.status === 'fulfilled' ? r1.value : []),
               ...(r2.status === 'fulfilled' ? r2.value : []),
               ...(r3.status === 'fulfilled' ? r3.value : []),
-              ...(r4.status === 'fulfilled' ? r4.value : []),
             ];
           }
 
@@ -675,10 +1088,7 @@ class ProviderEngine {
         addProviderLog(pid, 'info', `Sync incremental p.${lastFetchedPage}: +${provInserted} novos, ${provUpdated} atualizados.`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Erro na sincronização incremental';
-        catalogStore.updateSyncState(pid, {
-          lastError: msg,
-          status: 'error',
-        });
+        catalogStore.updateSyncState(pid, { lastError: msg, status: 'error' });
         providersSynced.push({
           providerId: pid,
           pageFetched: lastFetchedPage,
@@ -692,6 +1102,7 @@ class ProviderEngine {
     }
 
     globalCache.clearByPrefix('home:');
+    globalCache.clearByPrefix('releases:');
     catalogStore.flushNow();
 
     return {
@@ -734,19 +1145,32 @@ class ProviderEngine {
   }
 
   async runScheduledSync(jobId: string): Promise<void> {
-    const job = this.scheduledJobs.find((j) => j.id === jobId);
-    if (!job || job.status === 'running') return;
-    job.status = 'running';
+    const normalizedId =
+      jobId === 'hourly_releases_calendar' || jobId === 'hourly_trends_calendar' || jobId === 'sync_releases'
+        ? 'releases_hourly'
+        : jobId === 'providers_12h_br'
+          ? 'providers_12h'
+          : jobId === 'daily_datasets_alerts' || jobId === 'daily_datasets_channels'
+            ? 'datasets_daily'
+            : jobId;
+
+    const job = this.scheduledJobs.find((j) => j.id === normalizedId);
+    if (job && job.status === 'running') return;
+    if (job) job.status = 'running';
+
     try {
-      if (jobId === 'cleanup_cache') {
+      if (normalizedId === 'cleanup_cache') {
         globalCache.clearAll();
-      } else if (jobId === 'hourly_trends_calendar' || jobId === 'sync_releases') {
+      } else if (normalizedId === 'releases_hourly') {
+        globalCache.clearByPrefix('releases:');
         const [cmM, cmS, kc, trk, eps] = await Promise.allSettled([
           this.cinemeta.getTopCatalog('movie', 24, 1),
           this.cinemeta.getTopCatalog('series', 24, 1),
           this.kinocheck.getLatestTrailers(20),
           this.trakt.getTrending(20),
           this.tvmaze.getRecentEpisodes(24),
+          this.getReleasesFeed('BR'),
+          this.getCalendar(),
         ]);
         const batch: MediaItem[] = [
           ...(cmM.status === 'fulfilled' ? cmM.value : []),
@@ -756,33 +1180,55 @@ class ProviderEngine {
         ];
         if (batch.length > 0) catalogStore.upsertBatch(batch);
         if (eps.status === 'fulfilled' && eps.value.length > 0) catalogStore.upsertEpisodes(eps.value);
-        await this.getCalendar();
         globalCache.clearByPrefix('home:');
-      } else if (jobId === 'daily_datasets_channels') {
-        const [locRes, ancRes, wdRes] = await Promise.allSettled([
+      } else if (normalizedId === 'providers_12h') {
+        globalCache.clearByPrefix('watchmode:releases');
+        globalCache.clearByPrefix('streamavail:changes');
+        globalCache.clearByPrefix('releases:');
+        const [wmRel, saNew, saExp] = await Promise.allSettled([
+          this.watchmode.getRecentStreamingReleases(18),
+          this.streamingAvailability.getCatalogChangesBR('new', 16),
+          this.streamingAvailability.getCatalogChangesBR('expiring', 16),
+        ]);
+        const batch = [
+          ...(wmRel.status === 'fulfilled' ? wmRel.value : []),
+          ...(saNew.status === 'fulfilled' ? saNew.value : []),
+          ...(saExp.status === 'fulfilled' ? saExp.value : []),
+        ];
+        if (batch.length > 0) catalogStore.upsertBatch(batch);
+      } else if (normalizedId === 'watch_alerts_daily') {
+        await this.checkStreamingAlerts();
+      } else if (normalizedId === 'datasets_daily') {
+        const [locRes, eurRes, vimRes, ancRes, wdRes] = await Promise.allSettled([
           this.libraryOfCongress.getCatalog('films', 18, 1),
+          this.europeana.getCatalog('films', 14, 1),
+          this.vimeo.getCatalog('films', 14, 1),
           this.ancine.getCatalog('br', 24),
           this.wikidata.getCatalog('public_domain', 16),
-          this.iptvOrg.loadDataset(true),
           this.imdbDatasets.runDailyImport(400),
+          this.animeOfflineDb.runDailyImport(12_000),
         ]);
         const batch: MediaItem[] = [
           ...(locRes.status === 'fulfilled' ? locRes.value : []),
+          ...(eurRes.status === 'fulfilled' ? eurRes.value : []),
+          ...(vimRes.status === 'fulfilled' ? vimRes.value : []),
           ...(ancRes.status === 'fulfilled' ? ancRes.value : []),
           ...(wdRes.status === 'fulfilled' ? wdRes.value : []),
         ];
         if (batch.length > 0) catalogStore.upsertBatch(batch);
         globalCache.clearByPrefix('home:');
         catalogStore.flushNow();
-      } else if (jobId === 'sync_catalog' || jobId === 'sync_incremental') {
+      } else if (normalizedId === 'sync_catalog' || normalizedId === 'sync_incremental') {
         await this.syncIncremental(undefined, 1);
       } else {
         await this.getHomeFeed(false);
       }
-      job.lastRunAt = new Date().toISOString();
-      job.status = 'ok';
+      if (job) {
+        job.lastRunAt = new Date().toISOString();
+        job.status = 'ok';
+      }
     } catch {
-      job.status = 'error';
+      if (job) job.status = 'error';
     }
   }
 
@@ -815,6 +1261,7 @@ class ProviderEngine {
     target.updateConfig(patch);
     addProviderLog(providerId, 'info', `Configuração atualizada: ${JSON.stringify(patch)}`);
     globalCache.clearByPrefix('home:');
+    globalCache.clearByPrefix('releases:');
     return this.getProvidersSummary().find((s) => s.manifest.id === providerId) || null;
   }
 
@@ -829,15 +1276,22 @@ class ProviderEngine {
     if (!providerId || providerId === 'all') return globalCache.clearAll();
     const prefixMap: Record<string, string> = {
       internet_archive: 'ia:',
-      wikimedia_commons: 'wm:',
       peertube: 'pt:',
-      nasa: 'nasa:',
+      library_of_congress: 'loc:',
+      europeana: 'europeana:',
+      vimeo: 'vimeo:',
       tvmaze: 'tvmaze:',
       anilist: 'anilist:',
+      simkl: 'simkl:',
       tmdb: 'tmdb:',
       omdb: 'omdb:',
+      mdblist: 'mdblist:',
+      wikipedia_pt: 'wiki_pt:',
+      youtube: 'yt:',
+      youtube_data: 'yt:',
     };
     globalCache.clearByPrefix('home:');
+    globalCache.clearByPrefix('releases:');
     return globalCache.clearByPrefix(prefixMap[providerId] || providerId);
   }
 
@@ -845,14 +1299,12 @@ class ProviderEngine {
     const all = catalogStore.getAllItems();
     const recentEps = catalogStore.getRecentEpisodes();
 
-    // Strict Etapa 3 rule: when adFreeOnly is enabled, exclude both known ads AND unknown-ad sources
     const filterAds = (list: MediaItem[]) =>
       adFreeOnly ? list.filter((i) => !i.hasAds && !i.hasUnknownAds) : list;
 
     const pool = filterAds(all);
     const episodesPool = filterAds(recentEps);
 
-    // 1. Assistir agora: strictly playable, free, ad-free, not upcoming, not trailer-only
     const watchNow = pool
       .filter(
         (i) =>
@@ -861,18 +1313,28 @@ class ProviderEngine {
           !i.hasAds &&
           !i.hasUnknownAds &&
           !i.isUpcoming &&
-          i.contentKind !== 'trailer' &&
-          i.contentKind !== 'scientific',
+          i.contentKind !== 'trailer',
       )
       .sort((a, b) => {
-        const aBlender = a.id.startsWith('ia:BigBuckBunny') || a.id.startsWith('ia:Sintel') || a.id.startsWith('ia:ElephantsDream') || a.id.startsWith('ia:Tears-of-Steel') ? 30 : 0;
-        const bBlender = b.id.startsWith('ia:BigBuckBunny') || b.id.startsWith('ia:Sintel') || b.id.startsWith('ia:ElephantsDream') || b.id.startsWith('ia:Tears-of-Steel') ? 30 : 0;
+        const aBlender =
+          a.id.startsWith('ia:BigBuckBunny') ||
+          a.id.startsWith('ia:Sintel') ||
+          a.id.startsWith('ia:ElephantsDream') ||
+          a.id.startsWith('ia:Tears-of-Steel')
+            ? 30
+            : 0;
+        const bBlender =
+          b.id.startsWith('ia:BigBuckBunny') ||
+          b.id.startsWith('ia:Sintel') ||
+          b.id.startsWith('ia:ElephantsDream') ||
+          b.id.startsWith('ia:Tears-of-Steel')
+            ? 30
+            : 0;
         const aSeries = a.isCompleteSeries ? 20 : 0;
         const bSeries = b.isCompleteSeries ? 20 : 0;
         return bBlender + bSeries + (b.rating || 7) - (aBlender + aSeries + (a.rating || 7));
       });
 
-    // 2. Estreias recentes (strictly genuine releaseDate within windowDays — never confuses old classics!)
     const recentReleases = pool
       .filter((i) => !i.isUpcoming && isWithinReleaseWindow(i.releaseDate, releaseWindowDays))
       .sort((a, b) => {
@@ -882,7 +1344,6 @@ class ProviderEngine {
         return (b.releaseDate || '').localeCompare(a.releaseDate || '');
       });
 
-    // 3. Chegaram ao Lumina (sorted by addedAt desc — includes recently added classics clearly labeled)
     const newlyAdded = [...pool]
       .filter((i) => !i.isUpcoming)
       .sort((a, b) => {
@@ -891,104 +1352,113 @@ class ProviderEngine {
         return (b.isPlayable ? 1 : 0) - (a.isPlayable ? 1 : 0);
       });
 
-    // 4. Novos episódios (playable classic TV episodes first, then recent broadcast/web episodes)
     const newEpisodes = [...episodesPool].sort((a, b) => {
       if (a.isPlayable !== b.isPlayable) return a.isPlayable ? -1 : 1;
       return (b.releaseDate || b.addedAt || '').localeCompare(a.releaseDate || a.addedAt || '');
     });
 
-    // 5. Séries completas disponíveis (strictly complete & playable series — never incomplete!)
     const completeSeries = pool
       .filter((i) => i.mediaType === 'series' && i.isCompleteSeries === true && i.isPlayable)
       .sort((a, b) => (b.availableEpisodes || 0) - (a.availableEpisodes || 0));
 
-    // 6. Dublados, Legendados em Português & Cinema Brasileiro
     const portugueseBr = pool
-      .filter((i) => !i.isUpcoming && (i.hasPortugueseAudio || i.hasPortugueseSubtitles || i.territory === 'BR' || i.languages.some((l) => l.toLowerCase().startsWith('pt') || l.toLowerCase().includes('por'))))
+      .filter(
+        (i) =>
+          !i.isUpcoming &&
+          (i.providerId === 'ancine' ||
+            i.country === 'BR' ||
+            i.country === 'Brasil' ||
+            i.hasPortugueseAudio ||
+            i.hasPortugueseSubtitles ||
+            i.territory === 'BR' ||
+            i.languages.some((l) => l.toLowerCase().startsWith('pt') || l.toLowerCase().includes('por'))),
+      )
       .sort((a, b) => (b.isPlayable ? 10 : 0) - (a.isPlayable ? 10 : 0));
 
-    // 7. Produções independentes & HLS aberto (PeerTube)
-    const independentPeertube = pool
-      .filter((i) => i.providerId === 'peertube' && i.isPlayable)
+    const independent = pool
+      .filter((i) => (i.providerId === 'peertube' || i.providerId === 'vimeo') && i.isPlayable)
       .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
 
-    // 8. Animes em alta (não-upcoming)
     const animes = pool
       .filter((i) => i.mediaType === 'anime' && !i.isUpcoming)
       .sort((a, b) => (b.rating || 0) - (a.rating || 0));
 
-    // 9. Séries em destaque (catálogo geral)
-    const topSeries = pool
-      .filter((i) => i.mediaType === 'series' && !i.isUpcoming && !i.isCompleteSeries)
-      .sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    const classicAnimation = pool
+      .filter(
+        (i) =>
+          (i.providerId === 'internet_archive' || i.providerId === 'library_of_congress') &&
+          i.isPlayable &&
+          (i.mediaType === 'short' ||
+            i.genres.some((g) => /anima[cç][aã]o|animation|cartoon/i.test(g))),
+      )
+      .sort((a, b) => (b.rating || 7) - (a.rating || 7));
 
-    // 10. Documentários & Acervo Histórico (excluding NASA so NASA stays in its own scientific section)
-    const documentaries = pool
-      .filter((i) => i.mediaType === 'documentary' && i.providerId !== 'nasa' && i.contentKind !== 'scientific')
-      .sort((a, b) => (b.isPlayable ? 10 : 0) - (a.isPlayable ? 10 : 0));
-
-    // 11. Ciência & Espaço — NASA (dedicated scientific section!)
-    const nasaScience = pool
-      .filter((i) => i.providerId === 'nasa' || i.contentKind === 'scientific')
-      .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
-
-    // 12. Clássicos & Animações Restauradas
     const classics = pool
-      .filter((i) => i.providerId === 'internet_archive' && i.isPlayable && i.mediaType !== 'documentary' && (!i.year || i.year <= 2005))
+      .filter(
+        (i) =>
+          (i.providerId === 'internet_archive' || i.providerId === 'library_of_congress' || i.providerId === 'europeana') &&
+          i.isPlayable &&
+          i.mediaType === 'movie' &&
+          !i.genres.some((g) => /anima[cç][aã]o|animation|cartoon/i.test(g)) &&
+          (!i.year || i.year <= 2005),
+      )
       .sort((a, b) => (b.year || 0) - (a.year || 0));
 
-    // 13. Em breve (strictly isUpcoming — excluded from Assistir agora)
     const upcoming = pool
       .filter((i) => i.isUpcoming === true)
       .sort((a, b) => (a.releaseDate || '9999').localeCompare(b.releaseDate || '9999'));
 
-    // 14. Em alta TMDB (when key configured)
-    const tmdbTrending = pool.filter((i) => i.providerId === 'tmdb' && !i.isUpcoming);
+    const tmdbOrTraktTrending = pool
+      .filter((i) => (i.providerId === 'tmdb' || i.providerId === 'trakt') && !i.isUpcoming)
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0));
 
-    // 15. Populares — Filmes & Séries (Cinemeta + Trakt)
+    const trendingBr =
+      tmdbOrTraktTrending.length > 0
+        ? tmdbOrTraktTrending
+        : [
+            ...recentReleases,
+            ...pool
+              .filter(
+                (i) =>
+                  (i.providerId === 'cinemeta' || i.providerId === 'simkl' || i.providerId === 'tvmaze') &&
+                  !i.isUpcoming &&
+                  i.mediaType !== 'trailer',
+              )
+              .sort((a, b) => (b.rating || 0) - (a.rating || 0)),
+          ].filter((item, idx, arr) => arr.findIndex((x) => x.id === item.id) === idx);
+
+    const simklTrending = pool.filter((i) => i.providerId === 'simkl' && !i.isUpcoming);
+
     const popularMovies = pool
-      .filter((i) => (i.providerId === 'cinemeta' || i.providerId === 'trakt') && i.mediaType === 'movie')
+      .filter((i) => (i.providerId === 'cinemeta' || i.providerId === 'trakt' || i.providerId === 'tmdb') && i.mediaType === 'movie' && !i.isUpcoming)
       .sort((a, b) => (b.rating || 0) - (a.rating || 0));
 
     const popularSeries = pool
-      .filter((i) => (i.providerId === 'cinemeta' || i.providerId === 'trakt') && i.mediaType === 'series')
+      .filter((i) => (i.providerId === 'cinemeta' || i.providerId === 'trakt' || i.providerId === 'tvmaze') && i.mediaType === 'series' && !i.isUpcoming && !i.isCompleteSeries)
       .sort((a, b) => (b.rating || 0) - (a.rating || 0));
 
-    // 16. Trailers recentes (KinoCheck — YouTube oficial)
     const recentTrailers = pool
       .filter((i) => i.providerId === 'kinocheck' || i.mediaType === 'trailer')
       .sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
 
-    // 17. Cinema Brasileiro (Ancine dados.gov.br + acervo brasileiro)
-    const cinemaBrasileiro = pool
-      .filter(
-        (i) =>
-          i.providerId === 'ancine' ||
-          i.country === 'BR' ||
-          i.country === 'Brasil' ||
-          i.hasPortugueseAudio ||
-          i.territory === 'BR',
-      )
-      .sort((a, b) => (b.isPlayable ? 10 : 0) - (a.isPlayable ? 10 : 0));
-
     return {
       watch_now: watchNow,
-      recent_releases: recentReleases,
-      newly_added: newlyAdded,
       new_episodes: newEpisodes,
-      complete_series: completeSeries,
-      portuguese_br: cinemaBrasileiro.length > 0 ? cinemaBrasileiro : portugueseBr,
-      independent_peertube: independentPeertube,
-      trending_animes: animes,
-      top_series: topSeries,
-      documentaries,
-      nasa_science: nasaScience,
-      classics,
-      upcoming,
-      trending_br: tmdbTrending,
+      trending_br: trendingBr,
+      simkl_trending: simklTrending,
       popular_movies: popularMovies,
       popular_series: popularSeries,
+      trending_animes: animes,
+      complete_series: completeSeries,
+      classics,
+      classic_animation: classicAnimation,
+      independent,
+      independent_peertube: independent,
+      portuguese_br: portugueseBr,
       recent_trailers: recentTrailers,
+      newly_added: newlyAdded,
+      upcoming,
+      recent_releases: recentReleases,
     };
   }
 
@@ -1011,15 +1481,15 @@ class ProviderEngine {
 
     const pools = this.buildSectionPools(adFreeOnly, region, releaseWindowDays);
 
-    // Hero prioritizes real playable highlights (Blender Open Movies, Sherlock Holmes 1954 complete series, NASA, PeerTube)
+    // Hero Banner 100% reproduzível dentro do player do aplicativo
     const heroCandidates = deduplicateMedia([
       ...pools.watch_now.slice(0, 3),
       ...pools.complete_series.slice(0, 1),
-      ...pools.nasa_science.slice(0, 1),
-      ...pools.independent_peertube.slice(0, 1),
-      ...pools.recent_releases.slice(0, 1),
-    ]);
-    const hero = heroCandidates.slice(0, 6);
+      ...pools.independent.slice(0, 1),
+      ...pools.classics.slice(0, 2),
+      ...pools.classic_animation.slice(0, 1),
+    ]).filter((item) => item.isPlayable && !item.isUpcoming);
+    const hero = (heroCandidates.length > 0 ? heroCandidates : pools.watch_now).slice(0, 6);
 
     const sections: HomeSection[] = [];
     const pushSection = (
@@ -1044,27 +1514,13 @@ class ProviderEngine {
       });
     };
 
+    // Exatamente as 15 seções de ficção na ordem definida
     pushSection(
       'watch_now',
-      'Assistir agora — Gratuitos e sem anúncios',
-      'Reprodução direta verificada em obras integrais com licença aberta',
+      'Assistir agora — Grátis e sem anúncios',
+      'Filmes, séries clássicas e animações completos em domínio público e Creative Commons prontos para reproduzir',
       'poster',
       14,
-    );
-    pushSection(
-      'recent_releases',
-      `Estreias recentes (${releaseWindowDays} dias)`,
-      `Lançamentos reais dos últimos ${releaseWindowDays} dias (${region}) com data e modalidade verificadas`,
-      'backdrop',
-      14,
-      { supportsWindowFilter: true },
-    );
-    pushSection(
-      'complete_series',
-      'Séries completas disponíveis para assistir',
-      'Temporadas integrais em domínio público prontas para maratonar no player',
-      'poster',
-      12,
     );
     pushSection(
       'new_episodes',
@@ -1074,95 +1530,93 @@ class ProviderEngine {
       14,
     );
     pushSection(
-      'newly_added',
-      'Chegaram ao Lumina',
-      'Obras recém-catalogadas no acervo (incluindo clássicos restaurados recém-adicionados)',
-      'poster',
-      14,
+      'trending_br',
+      'Em alta no Brasil',
+      'Tendências diárias de filmes e séries de ficção via TMDB e Trakt',
+      'top10',
+      12,
     );
     pushSection(
-      'portuguese_br',
-      'Cinema Brasileiro & Português',
-      'Obras nacionais via Ancine (dados.gov.br) e acervo em língua portuguesa',
-      'poster',
-      14,
+      'simkl_trending',
+      'Em alta no Simkl',
+      'Tendências diárias de cinema, séries e animes — dados por Simkl',
+      'top10',
+      12,
     );
     pushSection(
       'popular_movies',
       'Populares — Filmes',
-      'Destaques mundiais via Cinemeta (Stremio) e Trakt',
+      'Longas de ficção mais populares via Cinemeta (Stremio), Trakt e TMDB',
       'top10',
       12,
     );
     pushSection(
       'popular_series',
       'Populares — Séries',
-      'Séries mais populares com guia de temporadas via Cinemeta e Trakt',
+      'Séries de ficção em destaque com guia de temporadas via Cinemeta, TVMaze e Trakt',
       'top10',
       12,
     );
     pushSection(
-      'recent_trailers',
-      'Trailers recentes',
-      'Lançamentos oficiais via KinoCheck reproduzidos pelo player oficial do YouTube',
-      'backdrop',
-      14,
-    );
-    pushSection(
-      'independent_peertube',
-      'Produções independentes & HLS aberto',
-      'Instâncias PeerTube federadas com streaming adaptativo aberto',
-      'backdrop',
-      14,
-    );
-    if (pools.trending_br.length > 0) {
-      pushSection(
-        'trending_br',
-        'Em alta no Brasil (TMDB)',
-        'Tendências regionais em pt-BR via TMDB',
-        'top10',
-        10,
-      );
-    }
-    pushSection(
-      'top_series',
-      'Séries em destaque no catálogo',
-      'Guia de temporadas, episódios e calendário via TVMaze',
-      'top10',
-      10,
-    );
-    pushSection(
       'trending_animes',
-      'Animes em alta na temporada',
+      'Animes da temporada',
       'Catálogo em cascata AniList → Jikan → Kitsu → Shikimori',
       'poster',
       14,
     );
     pushSection(
-      'documentaries',
-      'Documentários & Acervo Histórico',
-      'Documentários integrais via Internet Archive e Wikimedia Commons',
-      'backdrop',
-      14,
-    );
-    pushSection(
-      'nasa_science',
-      'Ciência & Espaço — NASA',
-      'Acervo científico oficial em alta definição da NASA (domínio público)',
-      'backdrop',
-      14,
+      'complete_series',
+      'Séries completas para assistir',
+      'Temporadas integrais em domínio público prontas para maratonar no player',
+      'poster',
+      12,
     );
     pushSection(
       'classics',
-      'Clássicos & Animações Restauradas',
-      'Cinema clássico, sci-fi retrô e animações históricas em domínio público',
+      'Clássicos do cinema',
+      'Filmes de ficção clássicos, noir e sci-fi retrô via Internet Archive, Library of Congress e Europeana',
       'poster',
       14,
     );
     pushSection(
+      'classic_animation',
+      'Animações clássicas',
+      'Animações restauradas e curtas em domínio público e licenças abertas (Internet Archive e Library of Congress)',
+      'poster',
+      14,
+    );
+    pushSection(
+      'independent',
+      'Cinema independente',
+      'Filmes e curtas autorais de ficção em Creative Commons via PeerTube e Vimeo CC',
+      'backdrop',
+      14,
+    );
+    pushSection(
+      'portuguese_br',
+      'Cinema brasileiro',
+      'Obras de ficção brasileiras via Ancine (dados.gov.br), TMDB (origem BR) e acervo em português',
+      'poster',
+      14,
+    );
+    pushSection(
+      'recent_trailers',
+      'Trailers recentes',
+      'Trailers oficiais recentes via KinoCheck reproduzidos pelo player oficial do YouTube',
+      'backdrop',
+      14,
+    );
+    pushSection(
+      'newly_added',
+      'Chegaram ao Lumina',
+      'Últimas obras de ficção indexadas e verificadas no catálogo',
+      'backdrop',
+      14,
+    );
+    pushSection(
       'upcoming',
-      'Em breve — Lançamentos futuros',
-      'Títulos ainda não lançados (ative o alerta para ser avisado quando houver fonte)',
+      'Em breve',
+      'Próximas estreias de ficção (ative "Me avise quando chegar ao streaming" para monitorar no BR)',
       'poster',
       14,
     );
@@ -1204,7 +1658,7 @@ class ProviderEngine {
   }
 
   async getCategoryCatalog(
-    category: 'movies' | 'series' | 'animes' | 'documentaries' | 'playable',
+    category: 'movies' | 'series' | 'animes' | 'playable',
     subfilter?: string,
   ): Promise<MediaItem[]> {
     await this.ensureHydrated();
@@ -1213,10 +1667,14 @@ class ProviderEngine {
       return all.filter((i) => i.isPlayable && !i.isUpcoming && i.contentKind !== 'trailer');
     }
     if (category === 'movies') {
-      return all.filter((i) => i.mediaType === 'movie' || i.mediaType === 'short');
+      return all
+        .filter((i) => i.mediaType === 'movie' || i.mediaType === 'short')
+        .sort((a, b) => Number(b.isPlayable && !b.isUpcoming) - Number(a.isPlayable && !a.isUpcoming) || (b.rating || 0) - (a.rating || 0));
     }
     if (category === 'series') {
-      return all.filter((i) => i.mediaType === 'series');
+      return all
+        .filter((i) => i.mediaType === 'series')
+        .sort((a, b) => Number(b.isPlayable && !b.isUpcoming) - Number(a.isPlayable && !a.isUpcoming) || (b.rating || 0) - (a.rating || 0));
     }
     if (category === 'animes') {
       const list = all.filter((i) => i.mediaType === 'anime');
@@ -1224,15 +1682,13 @@ class ProviderEngine {
       if (subfilter === 'airing' || subfilter === 'season') return list.filter((i) => !i.isUpcoming);
       return list;
     }
-    if (category === 'documentaries') {
-      return all.filter((i) => i.mediaType === 'documentary');
-    }
     return all;
   }
 
-  async getSearchSuggestions(query: string, mode: 'watch_now' | 'full_catalog' = 'full_catalog'): Promise<
-    { id: string; title: string; year?: number; mediaType: string; isPlayable: boolean; providerName: string }[]
-  > {
+  async getSearchSuggestions(
+    query: string,
+    mode: 'watch_now' | 'full_catalog' = 'full_catalog',
+  ): Promise<{ id: string; title: string; year?: number; mediaType: string; isPlayable: boolean; providerName: string }[]> {
     await this.ensureHydrated();
     const normQuery = normalizeStr(query);
     if (normQuery.length < 2) return [];
@@ -1269,7 +1725,6 @@ class ProviderEngine {
     const providersQueried: string[] = [];
     const effectivePlayableOnly = Boolean(filters.playableOnly || filters.mode === 'watch_now');
 
-    // Start from persistent deduplicated catalog
     let rawItems = [...catalogStore.getAllItems()];
 
     if (query.length >= 2) {
@@ -1283,11 +1738,8 @@ class ProviderEngine {
       addTask('internet_archive', () => this.internetArchive.search(query, 14, 1));
       addTask('library_of_congress', () => this.libraryOfCongress.search(query, 10, 1));
       addTask('peertube', () => this.peertube.search(query, 12));
-      addTask('nasa', () => this.nasa.search(query, 10, 1));
-      addTask('wikimedia_commons', () => this.wikimedia.search(query, 10, 1));
-      if (!filters.adFreeOnly) {
-        addTask('dailymotion', () => this.dailymotion.search(query, 8, 1));
-      }
+      addTask('europeana', () => this.europeana.search(query, 10, 1));
+      addTask('vimeo', () => this.vimeo.search(query, 10, 1));
       if (!effectivePlayableOnly) {
         addTask('tvmaze', () => this.tvmaze.search(query, 12));
         addTask('anilist', () => this.anilist.search(query, 12));
@@ -1297,12 +1749,11 @@ class ProviderEngine {
       const settled = await Promise.all(tasks);
       const liveHits = settled.flat();
       if (liveHits.length > 0) {
-        // Persist live discoveries idempotently so subsequent searches are instant
         catalogStore.upsertBatch(liveHits);
         rawItems = deduplicateMedia([...liveHits, ...rawItems]);
       }
     } else {
-      providersQueried.push('internet_archive', 'peertube', 'nasa', 'wikimedia_commons', 'tvmaze', 'anilist');
+      providersQueried.push('internet_archive', 'peertube', 'library_of_congress', 'tvmaze', 'anilist', 'simkl');
     }
 
     const normGenre = filters.genre ? normalizeStr(filters.genre) : '';
@@ -1312,7 +1763,6 @@ class ProviderEngine {
       .filter((item) => {
         if (filters.mediaType && filters.mediaType !== 'all' && item.mediaType !== filters.mediaType) return false;
         if (filters.freeOnly && !item.isFree) return false;
-        // Strict Etapa 3 rule: adFreeOnly excludes both confirmed ads AND unknown-ad sources
         if (filters.adFreeOnly && (item.hasAds || item.hasUnknownAds)) return false;
         if (effectivePlayableOnly && (!item.isPlayable || item.isUpcoming || item.contentKind === 'trailer')) return false;
         if (filters.providerId && filters.providerId !== 'all' && item.providerId !== filters.providerId) return false;
@@ -1361,16 +1811,15 @@ class ProviderEngine {
   }
 
   /**
-   * Source Resolver: resolves full media details, supports episode deep-links,
-   * enriches via OMDb when IMDb ID exists, discovers cross-provider open streams,
-   * ranks sources, and updates catalogStore with verified state.
+   * Página do título: agrega trailer oficial (KinoCheck → YouTube → TMDB), notas (MDBList/OMDb),
+   * datas BR (TMDB), "Assistir em..." (TMDB JustWatch + Watchmode + Streaming Availability, SOMENTE aqui!),
+   * sinopse em português (Wikipedia REST pt), cruzamento de IDs de anime e streams legais de domínio público/CC.
    */
   async getMediaDetails(
     canonicalId: string,
     weights: SourceRankingWeights = DEFAULT_SOURCE_WEIGHTS,
     preferredLang = 'pt-BR',
   ): Promise<MediaDetails | null> {
-    // Support direct episode card deep link: ia-ep:<archiveId>:<season>:<episode>
     let targetId = canonicalId;
     let requestedEpisodeId: string | null = null;
     if (canonicalId.startsWith('ia-ep:')) {
@@ -1394,16 +1843,14 @@ class ProviderEngine {
     let details: MediaDetails | null = null;
     if (prefix === 'ia') {
       details = await this.internetArchive.getDetails(nativeId);
-    } else if (prefix === 'wm') {
-      details = await this.wikimedia.getDetails(nativeId);
     } else if (prefix === 'pt') {
       details = await this.peertube.getDetails(nativeId);
-    } else if (prefix === 'nasa') {
-      details = await this.nasa.getDetails(nativeId);
     } else if (prefix === 'loc') {
       details = await this.libraryOfCongress.getDetails(nativeId);
-    } else if (prefix === 'dm') {
-      details = await this.dailymotion.getDetails(nativeId);
+    } else if (prefix === 'eur' || prefix === 'europeana') {
+      details = await this.europeana.getDetails(nativeId);
+    } else if (prefix === 'vimeo') {
+      details = await this.vimeo.getDetails(nativeId);
     } else if (prefix === 'tvmaze') {
       details = await this.tvmaze.getDetails(nativeId);
     } else if (prefix === 'anilist') {
@@ -1419,10 +1866,27 @@ class ProviderEngine {
     } else if (prefix === 'tmdb') {
       details = await this.tmdb.getDetails(nativeId);
     } else {
-      // Fallback to persisted catalog item (Ancine, Wikidata, IMDb Datasets, Trakt)
       const cached = catalogStore.getById(targetId);
       if (cached) {
-        if (cached.externalIds.imdbId) {
+        if (cached.externalIds.tmdbId && this.tmdb.getManifest().keyConfigured) {
+          const tm = await this.tmdb
+            .getDetails(`${cached.mediaType === 'series' ? 'tv' : 'movie'}:${cached.externalIds.tmdbId}`)
+            .catch(() => null);
+          if (tm) {
+            details = {
+              ...tm,
+              ...cached,
+              cast: tm.cast,
+              seasons: tm.seasons,
+              trailers: tm.trailers,
+              sources: tm.sources,
+              releaseDates: tm.releaseDates || cached.releaseDates,
+              watchProviders: mergeWatchProviders(cached.watchProviders, tm.watchProviders),
+              similar: [],
+            };
+          }
+        }
+        if (!details && cached.externalIds.imdbId) {
           const cm = await this.cinemeta
             .getDetails(`${cached.mediaType === 'series' ? 'series' : 'movie'}:${cached.externalIds.imdbId}`)
             .catch(() => null);
@@ -1438,7 +1902,7 @@ class ProviderEngine {
 
     if (!details) return null;
 
-    // 1) Local IMDb Datasets enrichment (zero network latency)
+    // 1) Local zero-latency enrichments: IMDb Datasets + Anime Offline DB ID cross-reference
     if (details.externalIds.imdbId) {
       const ds = this.imdbDatasets.getByImdbId(details.externalIds.imdbId);
       if (ds) {
@@ -1446,21 +1910,53 @@ class ProviderEngine {
           details.rating = ds.averageRating;
           details.ratingSource = 'IMDb Datasets';
         }
+        details.ratings = { ...(details.ratings || {}), imdb: details.ratings?.imdb ?? ds.averageRating };
         if (!details.totalEpisodes && ds.episodeCount) details.totalEpisodes = ds.episodeCount;
         details.provenance = Array.from(new Set([...details.provenance, 'IMDb Datasets']));
       }
     }
 
-    // 2) Parallel on-demand detail enrichments (ONLY on title open, NEVER on catalog grid!)
+    if (details.mediaType === 'anime') {
+      const xref = this.animeOfflineDb.crossReference(details.externalIds, details.title);
+      if (xref.anilistId || xref.malId || xref.kitsuId) {
+        details.externalIds = { ...details.externalIds, ...xref };
+        details.provenance = Array.from(new Set([...details.provenance, 'Anime Offline DB']));
+      }
+    }
+
+    // 2) Parallel on-demand detail enrichments (NEVER executed on catalog grids!)
+    const isSeriesLike = details.mediaType === 'series' || details.mediaType === 'anime';
+    const needsPtSynopsis = !looksLikePortuguese(details.synopsis);
+
     const enrichTasks = await Promise.allSettled([
+      // 0: OMDb
       details.externalIds.imdbId ? this.omdb.enrichByImdbId(details.externalIds.imdbId) : Promise.resolve(null),
+      // 1: MDBList (IMDb, Rotten Tomatoes, Metacritic, Letterboxd)
+      details.externalIds.imdbId || details.externalIds.tmdbId
+        ? this.mdblist.getRatings({
+            imdbId: details.externalIds.imdbId,
+            tmdbId: details.externalIds.tmdbId,
+            mediaType: isSeriesLike ? 'series' : 'movie',
+          })
+        : Promise.resolve(null),
+      // 2: Wikidata
       this.wikidata.enrichByExternalIds({
         imdbId: details.externalIds.imdbId,
         tmdbId: details.externalIds.tmdbId,
         tvmazeId: details.externalIds.tvmazeId,
       }),
-      // Availability APIs called strictly here on detail open (Watchmode -> fallback Streaming Availability)
-      details.mediaType === 'movie' || details.mediaType === 'series'
+      // 3: Wikipedia REST pt (sinopse em português)
+      needsPtSynopsis ? this.wikipediaPt.getSummaryPt(details.title, details.mediaType) : Promise.resolve(null),
+      // 4: TMDB BR Watch Providers (JustWatch) if tmdbId present and not yet loaded
+      details.externalIds.tmdbId && (!details.watchProviders || details.watchProviders.length === 0)
+        ? this.tmdb.getWatchProvidersBR(isSeriesLike ? 'tv' : 'movie', details.externalIds.tmdbId)
+        : Promise.resolve([]),
+      // 5: TMDB BR Release Dates if movie with tmdbId and releaseDates not yet loaded
+      details.externalIds.tmdbId && details.mediaType === 'movie' && !details.releaseDates
+        ? this.tmdb.getReleaseDatesBR(details.externalIds.tmdbId)
+        : Promise.resolve(null),
+      // 6: Watchmode BR availability (on-demand ONLY)
+      details.mediaType === 'movie' || details.mediaType === 'series' || details.mediaType === 'anime'
         ? this.watchmode.getAvailabilityForTitle({
             imdbId: details.externalIds.imdbId,
             tmdbId: details.externalIds.tmdbId,
@@ -1468,19 +1964,20 @@ class ProviderEngine {
             region: 'BR',
           })
         : Promise.resolve([]),
-      details.mediaType === 'movie' || details.mediaType === 'series'
+      // 7: Streaming Availability BR (on-demand ONLY)
+      details.mediaType === 'movie' || details.mediaType === 'series' || details.mediaType === 'anime'
         ? this.streamingAvailability.getAvailabilityForTitle({
             imdbId: details.externalIds.imdbId,
             tmdbId: details.externalIds.tmdbId,
-            mediaType: details.mediaType === 'series' ? 'series' : 'movie',
+            mediaType: isSeriesLike ? 'series' : 'movie',
             country: 'br',
           })
         : Promise.resolve([]),
-      // KinoCheck official trailer by TMDB ID when keyed
+      // 8: KinoCheck trailer by TMDB ID
       details.externalIds.tmdbId && (details.mediaType === 'movie' || details.mediaType === 'series')
         ? this.kinocheck.getTrailerByTmdbId(details.externalIds.tmdbId, details.mediaType === 'series' ? 'series' : 'movie')
         : Promise.resolve([]),
-      // Fanart.tv HD logos & banners when keyed
+      // 9: Fanart.tv HD artwork
       (details.externalIds.tmdbId || details.externalIds.imdbId) && (details.mediaType === 'movie' || details.mediaType === 'series')
         ? this.fanart.getArtwork({
             mediaType: details.mediaType === 'series' ? 'series' : 'movie',
@@ -1495,14 +1992,28 @@ class ProviderEngine {
       if (!details.awards && omdbInfo.awards) details.awards = omdbInfo.awards;
       if (!details.director && omdbInfo.director) details.director = omdbInfo.director;
       if (!details.ageRating && omdbInfo.rated) details.ageRating = omdbInfo.rated;
-      if (!details.rating && omdbInfo.imdbRating) {
-        details.rating = omdbInfo.imdbRating;
-        details.ratingSource = 'IMDb (OMDb)';
+      if (omdbInfo.imdbRating) {
+        if (!details.rating) {
+          details.rating = omdbInfo.imdbRating;
+          details.ratingSource = 'IMDb (OMDb)';
+        }
+        details.ratings = { ...(details.ratings || {}), imdb: details.ratings?.imdb ?? omdbInfo.imdbRating };
       }
       details.provenance = Array.from(new Set([...details.provenance, 'OMDb']));
     }
 
-    const wdInfo = enrichTasks[1].status === 'fulfilled' ? enrichTasks[1].value : null;
+    const mdbInfo = enrichTasks[1].status === 'fulfilled' ? enrichTasks[1].value : null;
+    if (mdbInfo) {
+      details.ratings = { ...(details.ratings || {}), ...mdbInfo.ratings };
+      if (!details.rating && mdbInfo.ratings.imdb) {
+        details.rating = mdbInfo.ratings.imdb;
+        details.ratingSource = 'IMDb (MDBList)';
+      }
+      if (mdbInfo.traktId && !details.externalIds.traktId) details.externalIds.traktId = mdbInfo.traktId;
+      details.provenance = Array.from(new Set([...details.provenance, 'MDBList']));
+    }
+
+    const wdInfo = enrichTasks[2].status === 'fulfilled' ? enrichTasks[2].value : null;
     if (wdInfo) {
       details.externalIds = {
         ...details.externalIds,
@@ -1516,35 +2027,73 @@ class ProviderEngine {
       details.provenance = Array.from(new Set([...details.provenance, 'Wikidata']));
     }
 
-    const wmOffers = enrichTasks[2].status === 'fulfilled' ? enrichTasks[2].value : [];
-    const saOffers = enrichTasks[3].status === 'fulfilled' ? enrichTasks[3].value : [];
-    const combinedOffers = wmOffers.length > 0 ? wmOffers : saOffers;
-    if (combinedOffers.length > 0) {
-      const existing = details.externalWatchProviders || [];
-      const seenOffer = new Set(existing.map((e) => `${e.name.toLowerCase()}:${e.type}`));
-      const merged = [...existing];
-      for (const offer of combinedOffers) {
-        const key = `${offer.name.toLowerCase()}:${offer.type}`;
-        if (!seenOffer.has(key)) {
-          seenOffer.add(key);
-          merged.push({ name: offer.name, type: offer.type, url: offer.url });
-        }
-      }
-      details.externalWatchProviders = merged;
-      details.provenance = Array.from(new Set([...details.provenance, combinedOffers[0].provider]));
+    const wikiPt = enrichTasks[3].status === 'fulfilled' ? enrichTasks[3].value : null;
+    if (wikiPt && wikiPt.extract) {
+      details.synopsis = wikiPt.extract;
+      details.provenance = Array.from(new Set([...details.provenance, 'Wikipédia PT']));
     }
 
-    const kcTrailers = enrichTasks[4].status === 'fulfilled' ? enrichTasks[4].value : [];
+    const tmdbProviders = enrichTasks[4].status === 'fulfilled' ? enrichTasks[4].value : [];
+    const tmdbDates = enrichTasks[5].status === 'fulfilled' ? enrichTasks[5].value : null;
+    const wmOffers = enrichTasks[6].status === 'fulfilled' ? enrichTasks[6].value : [];
+    const saOffers = enrichTasks[7].status === 'fulfilled' ? enrichTasks[7].value : [];
+
+    if (tmdbDates) {
+      details.releaseDates = { ...(details.releaseDates || {}), ...tmdbDates };
+    }
+
+    const incomingWatchOffers: WatchProviderOffer[] = [
+      ...tmdbProviders,
+      ...wmOffers.map((o) => ({
+        name: o.name,
+        type: o.type,
+        deeplink: o.url,
+        region: 'BR',
+        source: o.provider,
+      })),
+      ...saOffers.map((o) => ({
+        name: o.name,
+        logo: o.logo,
+        type: o.type,
+        deeplink: o.url,
+        region: 'BR',
+        source: o.provider,
+      })),
+    ];
+
+    if (incomingWatchOffers.length > 0) {
+      details.watchProviders = mergeWatchProviders(details.watchProviders, incomingWatchOffers);
+      details.externalWatchProviders = details.watchProviders.map((wp) => ({
+        name: wp.name,
+        type: wp.type === 'ads' ? 'free' : wp.type,
+        url: wp.deeplink,
+      }));
+      if (tmdbProviders.length > 0) details.provenance = Array.from(new Set([...details.provenance, 'TMDB (JustWatch)']));
+      if (wmOffers.length > 0) details.provenance = Array.from(new Set([...details.provenance, 'Watchmode']));
+      if (saOffers.length > 0) details.provenance = Array.from(new Set([...details.provenance, 'Streaming Availability']));
+    }
+
+    // 3) Official Trailer Cascade: KinoCheck → TMDB videos (already in details.trailers) → YouTube Data API v3
+    const kcTrailers = enrichTasks[8].status === 'fulfilled' ? enrichTasks[8].value : [];
     if (kcTrailers.length > 0) {
       const existingUrls = new Set(details.trailers.map((t) => t.embedUrl));
-      for (const tr of kcTrailers) {
-        if (!existingUrls.has(tr.embedUrl)) details.trailers.push(tr);
-      }
-      details.hasTrailer = details.trailers.length > 0;
+      const mergedTrailers = [...kcTrailers.filter((t) => !existingUrls.has(t.embedUrl)), ...details.trailers];
+      details.trailers = mergedTrailers;
       details.provenance = Array.from(new Set([...details.provenance, 'KinoCheck']));
     }
 
-    const fanartArt = enrichTasks[5].status === 'fulfilled' ? enrichTasks[5].value : null;
+    if (details.trailers.length === 0) {
+      const ytTrailers = await this.youtube
+        .searchOfficialTrailer(details.originalTitle || details.title, details.year)
+        .catch(() => []);
+      if (ytTrailers.length > 0) {
+        details.trailers = ytTrailers;
+        details.provenance = Array.from(new Set([...details.provenance, 'YouTube Official']));
+      }
+    }
+    details.hasTrailer = details.trailers.length > 0;
+
+    const fanartArt = enrichTasks[9].status === 'fulfilled' ? enrichTasks[9].value : null;
     if (fanartArt) {
       if (fanartArt.logoUrl) details.logoUrl = fanartArt.logoUrl;
       if (fanartArt.bannerUrl) details.bannerUrl = fanartArt.bannerUrl;
@@ -1552,8 +2101,31 @@ class ProviderEngine {
       details.provenance = Array.from(new Set([...details.provenance, 'Fanart.tv']));
     }
 
+    // 4) Cross-provider legal public domain / CC match (local catalog + Internet Archive)
     let allSources = [...details.sources];
-    if (details.mediaType === 'movie' && prefix !== 'ia' && details.year) {
+    if (allSources.length === 0 && details.mediaType !== 'trailer') {
+      const targetNorm = normalizeStr(details.originalTitle || details.title);
+      if (targetNorm.length >= 4) {
+        const localPlayableMatch = catalogStore.getAllItems().find(
+          (c) =>
+            c.id !== details!.id &&
+            c.isPlayable &&
+            !c.isUpcoming &&
+            c.contentKind !== 'trailer' &&
+            (normalizeStr(c.title) === targetNorm || normalizeStr(c.originalTitle || '') === targetNorm) &&
+            (!details!.year || !c.year || Math.abs(c.year - details!.year) <= 2),
+        );
+        if (localPlayableMatch?.externalIds.archiveId) {
+          const extra = await this.internetArchive.getStreams(localPlayableMatch.externalIds.archiveId).catch(() => []);
+          allSources = [...allSources, ...extra];
+          if (extra.length > 0) {
+            details.provenance = Array.from(new Set([...details.provenance, 'Internet Archive']));
+          }
+        }
+      }
+    }
+
+    if (allSources.length === 0 && (details.mediaType === 'movie' || details.mediaType === 'short') && prefix !== 'ia' && details.year) {
       try {
         const candidates = await this.internetArchive.search(details.originalTitle || details.title, 4);
         const exactMatch = candidates.find(
@@ -1575,10 +2147,10 @@ class ProviderEngine {
       }
     }
 
-    // OpenSubtitles pt-BR fallback for Internet Archive / NASA / Library of Congress videos without pt-BR captions
+    // OpenSubtitles pt-BR fallback for public-domain / open-license full videos
     if (
       allSources.length > 0 &&
-      (prefix === 'ia' || prefix === 'nasa' || prefix === 'loc') &&
+      (prefix === 'ia' || prefix === 'loc' || prefix === 'eur' || prefix === 'europeana') &&
       !allSources.some((s) => s.subtitles.some((sub) => sub.language.toLowerCase().startsWith('pt')))
     ) {
       const ptSubs = await this.openSubtitles
@@ -1599,7 +2171,6 @@ class ProviderEngine {
       }
     }
 
-    // If a specific playable episode was requested, prioritize its sources
     if (requestedEpisodeId && details.seasons) {
       for (const season of details.seasons) {
         const matchedEp = season.episodes.find((ep) => ep.id === requestedEpisodeId);
@@ -1616,23 +2187,21 @@ class ProviderEngine {
     details.lastVerifiedAt = new Date().toISOString();
     if (ranked.length > 0) {
       details.availability = ranked.some((s) => !s.hasAds) ? 'free_ad_free' : 'free_with_ads';
+    } else if (details.watchProviders && details.watchProviders.length > 0) {
+      details.availability = 'external_platform';
     } else if (details.availability === 'free_ad_free') {
       details.availability = 'no_source';
     }
 
-    // Keep persistent catalog updated with verified metadata & series completeness
     catalogStore.upsertBatch([details]);
 
-    // Populate real similar titles from persistent catalog
     try {
       const pool = await this.getCategoryCatalog(
         details.mediaType === 'anime'
           ? 'animes'
           : details.mediaType === 'series'
             ? 'series'
-            : details.mediaType === 'documentary'
-              ? 'documentaries'
-              : 'movies',
+            : 'movies',
       );
       const genreSet = new Set(details.genres.map(normalizeStr));
       details.similar = pool
@@ -1656,37 +2225,34 @@ class ProviderEngine {
 
   async getCalendar(): Promise<CalendarEvent[]> {
     const cacheKey = 'calendar:combined';
-    return globalCache.getOrSetSWR(cacheKey, 1800, async () => {
-      const [tvCal, animeCal, traktCal] = await Promise.allSettled([
+    return globalCache.getOrSetSWR(cacheKey, SOURCE_TTL_SECONDS.releases, async () => {
+      const [tvCal, animeCal, traktCal, simklCal] = await Promise.allSettled([
         this.tvmaze.getCalendar(),
         this.anilist.getCalendar(),
         this.trakt.getCalendar(7),
+        this.simkl.getCalendar(),
       ]);
 
       return [
         ...(tvCal.status === 'fulfilled' ? tvCal.value : []),
         ...(animeCal.status === 'fulfilled' ? animeCal.value : []),
         ...(traktCal.status === 'fulfilled' ? traktCal.value : []),
+        ...(simklCal.status === 'fulfilled' ? simklCal.value : []),
       ].sort((a, b) => `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`));
     });
-  }
-
-  async getLiveChannels(filters: {
-    country?: string;
-    category?: string;
-    language?: string;
-    q?: string;
-    limit?: number;
-  } = {}): Promise<LiveTvCatalogResponse> {
-    return this.iptvOrg.getLiveChannels(filters);
   }
 
   getSourcesHealth(): SourcesHealthResponse {
     const KEY_ENV_MAP: Record<string, string> = {
       tmdb: 'TMDB_API_KEY',
       omdb: 'OMDB_API_KEY',
+      mdblist: 'MDBLIST_API_KEY',
       trakt: 'TRAKT_CLIENT_ID',
+      simkl: 'SIMKL_CLIENT_ID',
       kinocheck: 'KINOCHECK_API_KEY',
+      youtube: 'YOUTUBE_API_KEY',
+      europeana: 'EUROPEANA_API_KEY',
+      vimeo: 'VIMEO_TOKEN',
       watchmode: 'WATCHMODE_API_KEY',
       streaming_availability: 'STREAMING_AVAILABILITY_KEY',
       opensubtitles: 'OPENSUBTITLES_API_KEY',
@@ -1695,11 +2261,9 @@ class ProviderEngine {
     const VIDEO_IDS = new Set([
       'internet_archive',
       'peertube',
-      'nasa',
-      'wikimedia_commons',
       'library_of_congress',
-      'iptv_org',
-      'dailymotion',
+      'europeana',
+      'vimeo',
     ]);
 
     const summaries = this.getProvidersSummary();
@@ -1753,13 +2317,13 @@ class ProviderEngine {
     const watchedGenres = new Set((req.watchedGenres || []).map(normalizeStr));
 
     const moodKeywords: Record<string, string[]> = {
-      relax: ['comedia', 'animacao', 'documentario', 'familia'],
+      relax: ['comedia', 'animacao', 'familia', 'aventura'],
       thrill: ['suspense', 'terror', 'crime', 'acao'],
-      think: ['documentario', 'ciencia', 'historia', 'ficcao'],
-      laugh: ['comedia', 'animacao'],
-      epic: ['acao', 'fantasia', 'ficcao', 'aventura'],
-      classic: ['classicos', 'cinema independente', 'drama'],
-      space: ['ciencia', 'espaco', 'ficcao', 'documentario'],
+      think: ['ficcao cientifica', 'misterio', 'suspense', 'drama'],
+      laugh: ['comedia', 'animacao', 'infantil'],
+      epic: ['acao', 'fantasia', 'ficcao cientifica', 'aventura', 'guerra'],
+      classic: ['faroeste', 'drama', 'suspense', 'romance'],
+      space: ['ficcao cientifica', 'aventura', 'acao'],
     };
 
     const targetMoodTerms = req.mood ? moodKeywords[req.mood] || [] : [];
@@ -1813,7 +2377,6 @@ class ProviderEngine {
         movies: stats.movies,
         series: stats.series,
         animes: stats.animes,
-        documentaries: stats.documentaries,
         shorts: stats.shorts,
         episodes: stats.episodes,
         playable: stats.playable,
