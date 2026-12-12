@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --lumina-bg: #07080C;
+  --lumina-bg-2: #0D1017;
+  --lumina-surface: #141821;
+  --lumina-surface-elevated: #1B202B;
+  --lumina-border: #282E3A;
+  --lumina-accent: #7755FF;
+  --lumina-accent-2: #A58AFF;
+  --lumina-text: #FFFFFF;
+  --lumina-text-2: #A8ADBD;
+  --lumina-text-3: #777F91;
+  --lumina-success: #25D995;
+  --lumina-warning: #F5B942;
+  --lumina-error: #F05252;
+}
+
+html, body {
+  background-color: #07080C;
+  color: #FFFFFF;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars for cinematic carousels */
+.lumina-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.lumina-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.lumina-scroll::-webkit-scrollbar-thumb {
+  background: #282E3A;
+  border-radius: 9999px;
+}
+.lumina-scroll::-webkit-scrollbar-thumb:hover {
+  background: #7755FF;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* TV Remote Mode enhanced focus visibility */
+.tv-mode *:focus-visible {
+  outline: 3px solid #7755FF !important;
+  outline-offset: 4px !important;
+  box-shadow: 0 0 0 6px rgba(119, 85, 255, 0.28) !important;
+}
+
+/* Eco mode disables expensive transitions & blur */
+.eco-mode *, .eco-mode *::before, .eco-mode *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

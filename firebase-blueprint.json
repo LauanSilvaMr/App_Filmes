@@ -1,0 +1,181 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account root document storing display info, preferences, and active profile selection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["user"] },
+        "activeProfileId": { "type": "string", "maxLength": 128 },
+        "ecoMode": { "type": "boolean" },
+        "adFreeOnly": { "type": "boolean" },
+        "preferredLanguage": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "displayName", "role", "ecoMode", "adFreeOnly", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Individual viewer profile inside a user account supporting kids mode, PIN lock, and playback/subtitle settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "avatarColor": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "isKids": { "type": "boolean" },
+        "preferredAudio": { "type": "string", "maxLength": 20 },
+        "preferredSubtitle": { "type": "string", "maxLength": 20 },
+        "subtitleSize": { "type": "string", "enum": ["sm", "md", "lg", "xl"] },
+        "subtitleColor": { "type": "string", "maxLength": 24 },
+        "subtitleBgOpacity": { "type": "number" },
+        "preferredProvider": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "avatarColor", "isKids", "preferredAudio", "preferredSubtitle", "subtitleSize", "createdAt", "updatedAt"]
+    },
+    "UserMediaEntry": {
+      "title": "UserMediaEntry",
+      "description": "Synced playback progress, watchlist, favorite, watched status, and user rating for a specific media item and profile.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mediaKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mediaType": { "type": "string", "enum": ["movie", "series", "anime", "documentary", "short"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "posterUrl": { "type": "string", "maxLength": 512 },
+        "year": { "type": "number" },
+        "providerId": { "type": "string", "maxLength": 64 },
+        "inWatchlist": { "type": "boolean" },
+        "isFavorite": { "type": "boolean" },
+        "watched": { "type": "boolean" },
+        "userRating": { "type": "number" },
+        "progressSeconds": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "lastSeason": { "type": "number" },
+        "lastEpisode": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "profileId", "mediaKey", "mediaType", "title", "inWatchlist", "isFavorite", "watched", "progressSeconds", "durationSeconds", "createdAt", "updatedAt"]
+    },
+    "PersonalLibrary": {
+      "title": "PersonalLibrary",
+      "description": "Private user-isolated personal library connector (Jellyfin, WebDAV, M3U, Direct URL, NASA, Blender Studio).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "connectorType": { "type": "string", "enum": ["jellyfin", "webdav", "m3u", "direct_url", "s3"] },
+        "serverUrl": { "type": "string", "minLength": 8, "maxLength": 512 },
+        "libraryName": { "type": "string", "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "connectorType", "serverUrl", "enabled", "createdAt", "updatedAt"]
+    },
+    "SavedFilter": {
+      "title": "SavedFilter",
+      "description": "User-saved advanced catalog filter preset.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "query": { "type": "string", "maxLength": 120 },
+        "mediaType": { "type": "string", "maxLength": 32 },
+        "genre": { "type": "string", "maxLength": 48 },
+        "freeOnly": { "type": "boolean" },
+        "adFreeOnly": { "type": "boolean" },
+        "playableOnly": { "type": "boolean" },
+        "minRating": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "freeOnly", "adFreeOnly", "playableOnly", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Notification item for new episodes, authorized sources, or library updates.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "category": { "type": "string", "enum": ["release", "source", "library", "system"] },
+        "read": { "type": "boolean" },
+        "mediaKey": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "body", "category", "read", "createdAt", "updatedAt"]
+    },
+    "ProviderConfig": {
+      "title": "ProviderConfig",
+      "description": "Admin-managed provider priority, enabled state, and sync interval override.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "priority": { "type": "number" },
+        "syncIntervalHours": { "type": "number" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "enabled", "priority", "syncIntervalHours", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit event log.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "target": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "target", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private root document for each authenticated user."
+    },
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Viewer profiles owned strictly by userId."
+    },
+    "/users/{userId}/media_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/UserMediaEntry" },
+      "description": "Watchlist, favorites, ratings, and playback progress entries per profile."
+    },
+    "/users/{userId}/personal_libraries/{libraryId}": {
+      "schema": { "$ref": "#/entities/PersonalLibrary" },
+      "description": "User-isolated personal media library connectors."
+    },
+    "/users/{userId}/saved_filters/{filterId}": {
+      "schema": { "$ref": "#/entities/SavedFilter" },
+      "description": "Saved advanced search filters owned by userId."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "User notification history and unread state."
+    },
+    "/provider_configs/{providerId}": {
+      "schema": { "$ref": "#/entities/ProviderConfig" },
+      "description": "Admin-managed provider configuration overrides."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative audit trail."
+    }
+  }
+}

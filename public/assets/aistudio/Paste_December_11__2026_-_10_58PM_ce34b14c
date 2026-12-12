@@ -1,0 +1,2220 @@
+Atue como uma equipe especializada em engenharia de software,
+arquitetura de sistemas distribuídos, desenvolvimento mobile,
+streaming de vídeo, infraestrutura, banco de dados, experiência
+do usuário e design de interfaces cinematográficas.
+
+Desenvolva uma plataforma completa de streaming audiovisual
+denominada provisoriamente LUMINA PLAY.
+
+O projeto deverá ser totalmente funcional, dinâmico, modular,
+escalável, responsivo e multiplataforma.
+
+A plataforma deverá centralizar filmes, séries, documentários,
+animes, desenhos, curtas-metragens, produções independentes,
+conteúdos gratuitos autorizados e bibliotecas particulares.
+
+Utilizar como referências funcionais:
+
+- Netflix
+- Prime Video
+- Disney+
+- HBO Max
+- Apple TV+
+- Stremio
+- Plex
+- Jellyfin
+- Crunchyroll
+- Kodi
+- Letterboxd
+
+Criar identidade visual própria.
+
+O sistema deverá priorizar tecnologias gratuitas, open source,
+independência de serviços pagos, baixo consumo de recursos e
+possibilidade de hospedagem própria.
+
+O sistema não deverá possuir publicidade própria, mecanismos
+de cobrança, assinatura obrigatória ou planos premium.
+
+O usuário deverá conseguir utilizar o aplicativo sem cadastro
+obrigatório, quando a fonte de conteúdo permitir.
+
+===========================================================
+01. PRINCÍPIOS OBRIGATÓRIOS
+===========================================================
+
+- Desenvolver uma aplicação real.
+- Implementar frontend e backend integrados.
+- Implementar banco de dados persistente.
+- Utilizar APIs reais.
+- Implementar reprodução real de mídia.
+- Não entregar apenas protótipos visuais.
+- Não criar botões sem funcionalidade.
+- Não utilizar links de vídeo inventados.
+- Não utilizar catálogos estáticos como solução definitiva.
+- Não criar avaliações fictícias.
+- Não criar fontes inexistentes.
+- Não disponibilizar filmes como reproduzíveis sem validação.
+- Não depender de apenas um provedor.
+- Não exigir serviços pagos para funcionalidades essenciais.
+- Não expor credenciais no frontend.
+- Não depender obrigatoriamente de inteligência artificial paga.
+- Utilizar exclusivamente fontes cuja reprodução seja permitida.
+- Respeitar licenças, atribuições e condições das APIs.
+- Não contornar DRM, assinaturas ou restrições de acesso.
+- Não manipular publicidade obrigatória de terceiros.
+- Permitir filtrar exclusivamente fontes sem publicidade.
+- Manter o funcionamento básico mesmo quando uma API falhar.
+
+Toda funcionalidade desenvolvida deverá possuir tratamento
+de carregamento, ausência de dados, erro e recuperação.
+
+===========================================================
+02. ARQUITETURA MULTIPLATAFORMA
+===========================================================
+
+Desenvolver utilizando arquitetura monorepo.
+
+Utilizar:
+
+- TypeScript
+- Node.js
+- pnpm
+- Turborepo
+- React
+- React Native
+- Expo Development Builds
+- Next.js ou Vite para aplicação web
+- Fastify para backend
+- PostgreSQL
+- Prisma ORM
+- Redis opcional
+- BullMQ opcional
+- Docker
+- Docker Compose
+- Nginx ou Caddy
+
+Organizar o projeto da seguinte forma:
+
+apps/
+    web/
+    mobile/
+    tv/
+    desktop/
+    api/
+    admin/
+    worker/
+
+packages/
+    ui/
+    design-system/
+    player/
+    providers/
+    catalog/
+    recommendations/
+    authentication/
+    database/
+    shared/
+    types/
+    validation/
+    analytics/
+    configuration/
+
+infra/
+    docker/
+    nginx/
+    monitoring/
+
+docs/
+    architecture/
+    api/
+    installation/
+    providers/
+
+tests/
+    unit/
+    integration/
+    e2e/
+    playback/
+
+Compartilhar entre plataformas:
+
+- Regras de negócio
+- Tipagens
+- Comunicação com API
+- Preferências
+- Histórico
+- Motor de recomendação
+- Serviços de autenticação
+- Integrações de provedores
+- Tokens visuais compatíveis
+
+Adaptar os componentes de interface e os players para
+as características de cada plataforma.
+
+===========================================================
+03. PLATAFORMAS SUPORTADAS
+===========================================================
+
+WEB
+
+- Chrome
+- Firefox
+- Edge
+- Safari
+- Navegadores mobile
+- PWA instalável
+- Modo tela cheia
+- Atalhos de teclado
+- Picture-in-Picture
+- Layout responsivo
+- Navegação por mouse e teclado
+
+ANDROID
+
+- Aplicativo nativo com React Native
+- Player baseado em Media3/ExoPlayer
+- APK de desenvolvimento
+- AAB para distribuição
+- Notificações opcionais
+- Downloads autorizados
+- Reprodução em segundo plano quando aplicável
+- Integração com Chromecast
+- Navegação por gestos
+
+IOS
+
+- React Native
+- AVPlayer ou integração compatível
+- AirPlay
+- Picture-in-Picture
+- Reprodução offline autorizada
+- Integração com controles do sistema
+- Orientação automática
+- Compilação preparada para macOS e Xcode
+
+DESKTOP
+
+- Aplicação utilizando Tauri
+- Windows
+- Linux
+- macOS
+- Integração com arquivos locais
+- Seleção de diretórios
+- Reprodução em janela independente
+
+TELEVISÃO
+
+- Android TV
+- Google TV
+- Navegação por controle remoto
+- Controle de foco
+- Compatibilidade com direcionais
+- Botão voltar
+- Interface adequada para distância
+- Cards maiores
+- Textos legíveis
+- Login utilizando QR Code
+
+Planejar adaptadores independentes para:
+
+- Samsung Tizen
+- LG webOS
+- Apple TV
+
+Informar claramente quais plataformas foram efetivamente
+compiladas e testadas.
+
+===========================================================
+04. MOTOR CENTRAL DE PROVEDORES
+===========================================================
+
+Implementar um sistema chamado Provider Engine.
+
+Esse sistema será responsável por centralizar todas as
+integrações externas.
+
+Criar categorias de provedores:
+
+1. Metadata Provider
+2. Catalog Provider
+3. Streaming Provider
+4. Subtitle Provider
+5. Trailer Provider
+6. Personal Library Provider
+7. Image Provider
+8. Availability Provider
+9. Recommendation Provider
+
+Cada provedor poderá oferecer uma ou várias capacidades.
+
+Cada integração deverá possuir:
+
+- Identificador único
+- Nome
+- Descrição
+- Versão
+- Endereço oficial
+- Documentação
+- Tipo de autenticação
+- Necessidade de chave
+- Limite de requisições
+- Países disponíveis
+- Idiomas disponíveis
+- Tipos de mídia
+- Suporte a downloads
+- Suporte a reprodução direta
+- Suporte a player incorporado
+- Informação de publicidade
+- Licença
+- Requisitos de atribuição
+- Estado de funcionamento
+- Última atualização
+- Tempo médio de resposta
+- Taxa de erros
+- Prioridade
+- Configuração de cache
+
+Implementar uma interface padronizada contendo:
+
+- initialize()
+- getManifest()
+- getCapabilities()
+- authenticate()
+- search()
+- discover()
+- getTrending()
+- getCatalog()
+- getDetails()
+- getSeasons()
+- getEpisodes()
+- getStreams()
+- getSubtitles()
+- getTrailers()
+- getImages()
+- getAvailability()
+- validateStream()
+- refreshStream()
+- getLicense()
+- healthCheck()
+- disconnect()
+
+Uma capacidade inexistente deverá ser declarada como
+não suportada.
+
+Não obrigar todos os provedores a implementar recursos
+que não oferecem.
+
+===========================================================
+05. INTEGRAÇÃO COM TMDB
+===========================================================
+
+Utilizar TMDB como uma das fontes principais de metadados.
+
+Documentação:
+
+https://developer.themoviedb.org/
+
+API base:
+
+https://api.themoviedb.org/3
+
+Implementar:
+
+- Filmes populares
+- Séries populares
+- Filmes em tendência
+- Séries em tendência
+- Filmes mais bem avaliados
+- Próximos lançamentos
+- Filmes em cartaz
+- Séries em exibição
+- Pesquisa múltipla
+- Pesquisa por pessoa
+- Filmes relacionados
+- Recomendações
+- Coleções cinematográficas
+- Elenco
+- Equipe técnica
+- Temporadas
+- Episódios
+- Imagens
+- Pôsteres
+- Backdrops
+- Logotipos
+- Trailers
+- Classificação indicativa
+- Traduções
+- Provedores oficiais de disponibilidade
+
+Utilizar idioma pt-BR e região BR como padrão.
+
+Criar fallback para informações em inglês quando não
+existir tradução em português.
+
+Utilizar recursos documentados como:
+
+/trending/all/week
+/movie/popular
+/movie/top_rated
+/movie/upcoming
+/movie/now_playing
+/tv/popular
+/tv/top_rated
+/search/multi
+/discover/movie
+/discover/tv
+/movie/{id}
+/tv/{id}
+/tv/{id}/season/{season_number}
+/movie/{id}/credits
+/movie/{id}/videos
+/movie/{id}/images
+/movie/{id}/recommendations
+/movie/{id}/watch/providers
+/configuration
+
+Validar todos os endpoints na documentação vigente.
+
+Utilizar configuração dinâmica para imagens.
+
+Armazenar a chave exclusivamente no backend.
+
+Implementar atribuição e créditos exigidos pelo TMDB
+e pelos fornecedores de disponibilidade.
+
+Não utilizar TMDB como provedor de arquivos de filmes.
+
+===========================================================
+06. INTEGRAÇÃO COM TVMAZE
+===========================================================
+
+Documentação:
+
+https://www.tvmaze.com/api
+
+API base:
+
+https://api.tvmaze.com
+
+Utilizar para:
+
+- Séries
+- Temporadas
+- Episódios
+- Programação
+- Calendário
+- Elenco
+- Novos episódios
+- Datas de estreia
+- Situação da série
+- Quantidade de temporadas
+- Imagens complementares
+
+Implementar consultas documentadas como:
+
+/search/shows?q={query}
+/shows/{id}
+/shows/{id}/episodes
+/shows/{id}/seasons
+/shows/{id}/cast
+/seasons/{id}/episodes
+/schedule
+
+Implementar sincronização com identificadores externos.
+
+Quando TMDB e TVMaze possuírem a mesma série,
+unificar os registros.
+
+Preservar a procedência de cada informação.
+
+Respeitar as condições de atribuição e compartilhamento
+da licença aplicável.
+
+===========================================================
+07. INTEGRAÇÃO COM OMDB
+===========================================================
+
+Documentação:
+
+https://www.omdbapi.com/
+
+Utilizar para complementar:
+
+- Avaliações
+- Informações pelo IMDb ID
+- Prêmios
+- Ano de lançamento
+- Duração
+- Classificação
+- Direção
+- País de origem
+- Informações adicionais
+
+Implementar ativação opcional por chave.
+
+Controlar limites de utilização.
+
+Não interromper o funcionamento da plataforma quando
+a chave estiver ausente ou a cota for atingida.
+
+===========================================================
+08. INTEGRAÇÃO COM ANILIST E JIKAN
+===========================================================
+
+Implementar uma seção especializada em animes.
+
+AniList:
+
+https://graphql.anilist.co
+
+Jikan:
+
+https://api.jikan.moe/v4
+
+Recursos:
+
+- Animes populares
+- Animes da temporada
+- Próximos lançamentos
+- Animes finalizados
+- Animes em exibição
+- Calendário de episódios
+- Personagens
+- Estúdios
+- Gêneros
+- Avaliações
+- Relações entre temporadas
+- Filmes relacionados
+- OVAs
+- Especiais
+- Título japonês
+- Título romanizado
+- Título internacional
+- Sinopse
+- Imagens
+
+Aplicar as condições de uso de cada API.
+
+Separar o catálogo de animes da disponibilidade real
+dos episódios para reprodução.
+
+===========================================================
+09. INTEGRAÇÃO COM INTERNET ARCHIVE
+===========================================================
+
+Fonte:
+
+https://archive.org/
+
+Utilizar os mecanismos oficiais de pesquisa e metadados.
+
+Pesquisa:
+
+https://archive.org/advancedsearch.php
+
+Metadados:
+
+https://archive.org/metadata/{identifier}
+
+Implementar pesquisa de:
+
+- Filmes em domínio público
+- Filmes clássicos
+- Cinema independente
+- Documentários
+- Animações
+- Curtas-metragens
+- Produções históricas
+- Acervos educacionais
+- Obras com licenças abertas
+
+Fluxo:
+
+1. Consultar o catálogo.
+2. Filtrar mídias audiovisuais.
+3. Obter o identificador.
+4. Consultar os metadados completos.
+5. Identificar os arquivos disponíveis.
+6. Verificar licença e procedência.
+7. Verificar autorização para reprodução.
+8. Identificar formato e resolução.
+9. Identificar idiomas e legendas.
+10. Validar compatibilidade com o player.
+11. Registrar a fonte.
+12. Disponibilizar a reprodução quando permitida.
+
+Capturar, quando disponíveis:
+
+- identifier
+- title
+- description
+- creator
+- date
+- collection
+- language
+- licenseurl
+- rights
+- files
+- format
+- size
+- duration
+
+Não considerar automaticamente todos os arquivos do
+Internet Archive como domínio público.
+
+Quando a autorização estiver indefinida, manter o item
+fora da reprodução direta até verificação.
+
+Não disponibilizar arquivos restritos ou emprestáveis
+como links de reprodução livre.
+
+===========================================================
+10. INTEGRAÇÃO COM WIKIMEDIA COMMONS
+===========================================================
+
+API:
+
+https://commons.wikimedia.org/w/api.php
+
+Implementar consultas utilizando recursos documentados:
+
+- action=query
+- list=search
+- prop=imageinfo
+- iiprop=url
+- iiprop=mime
+- iiprop=size
+- iiprop=extmetadata
+
+Pesquisar conteúdos audiovisuais disponíveis.
+
+Importar:
+
+- Título
+- Descrição
+- Autor
+- Licença
+- URL de origem
+- URL do arquivo
+- Miniatura
+- Formato
+- Resolução
+- Informações de atribuição
+
+Implementar uma seção de créditos acessível ao usuário.
+
+Respeitar os requisitos de cada licença.
+
+Validar compatibilidade de formatos como WebM e Ogg.
+
+===========================================================
+11. INTEGRAÇÃO COM PEERTUBE
+===========================================================
+
+Documentação:
+
+https://docs.joinpeertube.org/
+
+Implementar suporte a múltiplas instâncias autorizadas.
+
+Permitir cadastrar instâncias por configuração administrativa.
+
+Utilizar recursos oficiais de pesquisa e vídeos.
+
+Exemplos de rotas a validar:
+
+/api/v1/videos
+/api/v1/search/videos
+/api/v1/videos/{id}
+
+Implementar:
+
+- Pesquisa
+- Canais
+- Categorias
+- Playlists
+- Vídeos independentes
+- Documentários
+- Informações de licença
+- Duração
+- Miniaturas
+- Resoluções
+- Legendas
+- Arquivos
+- Playlists HLS
+- Reprodução incorporada quando autorizada
+
+Respeitar as configurações de privacidade e incorporação.
+
+Permitir somente instâncias aprovadas.
+
+Não utilizar compartilhamento P2P por padrão.
+
+===========================================================
+12. INTEGRAÇÃO COM JELLYFIN
+===========================================================
+
+Utilizar o Jellyfin como principal integração para
+bibliotecas pessoais.
+
+Documentação:
+
+https://jellyfin.org/docs/
+
+O usuário poderá conectar seu servidor informando:
+
+- Endereço do servidor
+- Método de autenticação
+- Conta autorizada
+- Biblioteca desejada
+
+Implementar:
+
+- Descoberta de bibliotecas
+- Filmes
+- Séries
+- Episódios
+- Coleções
+- Pastas
+- Favoritos
+- Histórico
+- Áudios
+- Legendas
+- Reprodução direta
+- Transcodificação quando disponível
+- Sincronização de progresso
+- Continuação entre dispositivos
+
+Priorizar Direct Play.
+
+Utilizar Direct Stream quando necessário.
+
+Solicitar transcodificação ao servidor apenas quando
+o dispositivo não suportar o formato original e o
+servidor possuir capacidade suficiente.
+
+Manter os servidores particulares isolados por usuário.
+
+Nunca tornar uma biblioteca particular publicamente
+acessível por padrão.
+
+===========================================================
+13. OUTRAS FONTES E BIBLIOTECAS
+===========================================================
+
+Implementar conectores opcionais para:
+
+- WebDAV
+- NAS
+- Servidores HTTP autorizados
+- Diretórios locais
+- Armazenamento próprio compatível com S3
+- Google Drive pessoal mediante OAuth
+- OneDrive pessoal mediante OAuth
+- Arquivos selecionados pelo usuário
+- URLs diretas autorizadas
+- Acervos da NASA
+- Filmes abertos do Blender Studio
+- Players oficiais de canais autorizados
+
+Permitir importação de playlists próprias nos formatos:
+
+- M3U
+- M3U8
+- JSON
+- XML
+
+Implementar validação de destinos e permissões.
+
+Não buscar automaticamente listas desconhecidas de IPTV.
+
+Não realizar redistribuição pública de arquivos pessoais.
+
+Para fontes que exigem player oficial, utilizar somente
+os métodos de incorporação permitidos.
+
+Quando uma fonte puder apresentar publicidade, identificá-la
+e permitir que o usuário a exclua dos resultados.
+
+===========================================================
+14. MOTOR DINÂMICO DE DESCOBERTA DE FONTES
+===========================================================
+
+Criar um serviço denominado Source Resolver.
+
+Ao acessar um filme ou episódio:
+
+1. Obter o identificador interno.
+2. Consultar os identificadores externos.
+3. Obter título original.
+4. Obter título traduzido.
+5. Verificar ano de lançamento.
+6. Verificar temporada e episódio.
+7. Consultar cache.
+8. Consultar provedores habilitados em paralelo.
+9. Normalizar resultados.
+10. Remover duplicidades.
+11. Validar correspondência.
+12. Validar permissões.
+13. Validar disponibilidade geográfica.
+14. Verificar existência de publicidade.
+15. Verificar resolução.
+16. Verificar formato.
+17. Verificar idioma.
+18. Verificar legenda.
+19. Verificar compatibilidade.
+20. Ordenar as melhores fontes.
+21. Apresentar a opção recomendada.
+22. Iniciar o player.
+
+Não identificar dois filmes como iguais somente porque
+possuem o mesmo título.
+
+Utilizar combinação de:
+
+- TMDB ID
+- IMDb ID
+- TVMaze ID
+- Ano
+- Duração
+- Título original
+- Diretor
+- Temporada
+- Episódio
+- Identificadores próprios
+
+Criar estados de disponibilidade:
+
+- Disponível gratuitamente
+- Disponível sem anúncios
+- Disponível na biblioteca pessoal
+- Disponível em plataforma externa
+- Requer autenticação
+- Indisponível na região
+- Temporariamente indisponível
+- Aguardando validação
+- Sem fonte encontrada
+
+Não exibir botão Assistir quando não existir uma
+fonte reproduzível.
+
+===========================================================
+15. CLASSIFICAÇÃO INTELIGENTE DAS FONTES
+===========================================================
+
+Antes de pontuar uma fonte, aplicar os requisitos
+obrigatórios de autorização, disponibilidade, segurança
+e compatibilidade.
+
+Depois utilizar uma pontuação de 0 a 100.
+
+Sugestão de pesos:
+
+- Estabilidade da fonte = 25%
+- Qualidade de vídeo = 20%
+- Idioma preferido = 20%
+- Velocidade de resposta = 15%
+- Disponibilidade de legendas = 10%
+- Compatibilidade direta = 10%
+
+Permitir personalização dos pesos.
+
+Preferências padrão:
+
+- Português brasileiro
+- Sem publicidade
+- Reprodução gratuita
+- Reprodução direta
+- Full HD
+- Legendas em português
+- Menor tempo de carregamento
+- Menor consumo de processamento
+
+Quando uma fonte falhar:
+
+- Registrar erro.
+- Atualizar sua disponibilidade.
+- Renovar URL quando permitido.
+- Localizar outra fonte compatível.
+- Preservar posição da reprodução.
+- Informar ao usuário quando necessário.
+
+Não trocar automaticamente para uma edição diferente
+do filme sem verificar a correspondência.
+
+===========================================================
+16. ATUALIZAÇÃO AUTOMÁTICA DO CATÁLOGO
+===========================================================
+
+Implementar tarefas em segundo plano.
+
+Periodicidades iniciais configuráveis:
+
+- Tendências a cada 6 horas
+- Lançamentos a cada 12 horas
+- Novos episódios a cada 6 horas
+- Catálogo geral diariamente
+- Verificação de fontes conforme demanda
+- Atualização de recomendações diariamente
+- Limpeza de cache diariamente
+- Atualização de imagens semanalmente
+- Revisão de licenças periodicamente
+
+Respeitar limites de cada provedor.
+
+Implementar:
+
+- Cache
+- Paginação
+- Atualização incremental
+- Filas
+- Retentativas progressivas
+- Controle de concorrência
+- Circuit breaker
+- Tratamento de erro HTTP 429
+- Deduplicação
+- Logs
+- Monitoramento de disponibilidade
+
+Permitir que o administrador altere as periodicidades.
+
+Nunca consultar todo o catálogo externo a cada
+abertura do aplicativo.
+
+===========================================================
+17. IDENTIDADE VISUAL
+===========================================================
+
+Criar uma identidade cinematográfica premium.
+
+Nome provisório:
+
+LUMINA PLAY
+
+Paleta:
+
+Fundo geral          #07080C
+Fundo secundário     #0D1017
+Superfície           #141821
+Superfície elevada   #1B202B
+Bordas               #282E3A
+Destaque             #7755FF
+Destaque secundário  #A58AFF
+Texto principal      #FFFFFF
+Texto secundário     #A8ADBD
+Texto discreto       #777F91
+Sucesso              #25D995
+Aviso                #F5B942
+Erro                 #F05252
+
+Tipografia:
+
+- Plus Jakarta Sans
+- Inter
+
+Características:
+
+- Design cinematográfico
+- Layout imersivo
+- Alto contraste
+- Imagens em destaque
+- Poucos elementos desnecessários
+- Carrosséis fluidos
+- Sombras discretas
+- Gradientes sofisticados
+- Microinterações
+- Transições entre páginas
+- Menus contextuais
+- Skeleton loading
+- Cards expansíveis
+- Cantos levemente arredondados
+
+Evitar aparência de dashboard administrativo na
+interface principal de entretenimento.
+
+===========================================================
+18. TELA INICIAL
+===========================================================
+
+Criar um hero cinematográfico ocupando aproximadamente
+65% da altura inicial da tela no desktop.
+
+Adicionar:
+
+- Imagem panorâmica
+- Fundo com gradiente
+- Logotipo do filme
+- Título alternativo
+- Sinopse curta
+- Ano
+- Duração
+- Gênero
+- Avaliação
+- Classificação indicativa
+- Qualidade
+- Idioma
+- Botão Assistir
+- Botão Minha Lista
+- Botão Mais informações
+- Controle de áudio
+- Indicadores de navegação
+- Trailer automático opcional e inicialmente silencioso
+
+Criar seções dinâmicas:
+
+- Continue assistindo
+- Disponíveis agora
+- Gratuitos e sem anúncios
+- Em alta no Brasil
+- Em alta no mundo
+- Top 10 filmes
+- Top 10 séries
+- Adicionados recentemente
+- Novos episódios
+- Recomendados para você
+- Porque você assistiu
+- Minha lista
+- Biblioteca pessoal
+- Filmes premiados
+- Grandes clássicos
+- Cinema brasileiro
+- Cinema internacional
+- Ação e aventura
+- Terror
+- Suspense
+- Drama
+- Comédia
+- Romance
+- Ficção científica
+- Fantasia
+- Animações
+- Documentários
+- Animes
+- Produções independentes
+- Para assistir em família
+- Filmes com menos de 90 minutos
+- Maratonas de séries
+- Conteúdos em 4K
+- Dublados em português
+- Legendados em português
+
+Gerar os carrosséis dinamicamente.
+
+Ocultar seções sem conteúdo.
+
+Não repetir excessivamente o mesmo filme em diferentes
+seções da página inicial.
+
+===========================================================
+19. SISTEMA DE CARDS
+===========================================================
+
+Criar modelos de cards:
+
+- Poster vertical 2:3
+- Banner horizontal 16:9
+- Continuar assistindo
+- Episódio
+- Coleção
+- Pessoa
+- Top 10
+- Lançamento
+- Biblioteca
+- Canal
+
+Cada card poderá apresentar:
+
+- Imagem
+- Título
+- Ano
+- Avaliação
+- Qualidade
+- Tipo de mídia
+- Idiomas
+- Disponibilidade
+- Progresso
+- Favorito
+- Estado assistido
+
+No desktop, implementar expansão suave ao passar o mouse.
+
+Na expansão apresentar:
+
+- Assistir
+- Minha Lista
+- Favoritar
+- Mais informações
+- Sinopse
+- Gêneros
+- Duração
+- Prévia opcional
+
+No celular, substituir hover por toque e menu contextual.
+
+Na televisão, utilizar foco destacado.
+
+===========================================================
+20. MENU DE NAVEGAÇÃO
+===========================================================
+
+Desktop:
+
+- Início
+- Filmes
+- Séries
+- Animes
+- Explorar
+- Lançamentos
+- Minha Lista
+- Biblioteca
+- Pesquisa
+- Notificações
+- Perfil
+
+Mobile:
+
+Barra inferior fixa:
+
+- Início
+- Explorar
+- Buscar
+- Downloads
+- Meu perfil
+
+Televisão:
+
+Menu lateral recolhível:
+
+- Buscar
+- Início
+- Filmes
+- Séries
+- Animes
+- Minha Lista
+- Biblioteca
+- Configurações
+
+===========================================================
+21. PESQUISA AVANÇADA
+===========================================================
+
+Implementar pesquisa instantânea com debounce.
+
+Pesquisar por:
+
+- Título original
+- Título em português
+- Alternativas de título
+- Ator
+- Diretor
+- Personagem
+- Franquia
+- Gênero
+- Ano
+- País
+- Palavra-chave
+- Estúdio
+
+Implementar:
+
+- Autocompletar
+- Correção de erros
+- Pesquisa sem acentuação
+- Histórico
+- Sugestões
+- Termos populares
+- Resultados agrupados
+- Pesquisa por voz quando suportada
+
+Utilizar PostgreSQL Full Text Search e pg_trgm.
+
+Filtros combináveis:
+
+- Filme
+- Série
+- Anime
+- Documentário
+- Animação
+- Ano inicial
+- Ano final
+- Avaliação mínima
+- Duração
+- Idioma
+- País
+- Gênero
+- Resolução
+- Dublado
+- Legendado
+- Gratuito
+- Sem anúncios
+- Disponível agora
+- Biblioteca pessoal
+- Não assistido
+- Assistido
+- Fonte específica
+- Classificação indicativa
+
+Permitir salvar filtros personalizados.
+
+===========================================================
+22. PÁGINA INDIVIDUAL DO FILME
+===========================================================
+
+Criar uma página imersiva contendo:
+
+- Banner cinematográfico
+- Trailer autorizado
+- Poster
+- Título
+- Título original
+- Sinopse completa
+- Ano
+- Duração
+- Avaliações
+- Gêneros
+- País
+- Idiomas
+- Legendas
+- Qualidades disponíveis
+- Diretor
+- Roteiristas
+- Elenco
+- Produtoras
+- Prêmios
+- Classificação indicativa
+- Franquia
+- Coleções
+- Informações de licença
+
+Ações:
+
+- Assistir agora
+- Continuar assistindo
+- Escolher fonte
+- Minha lista
+- Favoritar
+- Avaliar
+- Marcar como assistido
+- Baixar quando permitido
+- Compartilhar
+- Assistir trailer
+- Reportar problema
+
+Abas:
+
+- Visão geral
+- Fontes
+- Elenco
+- Trailers
+- Extras
+- Informações
+- Similares
+
+===========================================================
+23. PÁGINA INDIVIDUAL DE SÉRIES
+===========================================================
+
+Adicionar todos os recursos da página de filmes.
+
+Incluir:
+
+- Seletor de temporadas
+- Quantidade de episódios
+- Episódios disponíveis
+- Próxima estreia
+- Temporada atual
+- Progresso geral
+- Progresso por temporada
+- Episódios assistidos
+- Episódios pendentes
+- Botão continuar série
+- Reprodução automática
+- Ordem de exibição
+- Especiais
+- Temporada zero quando existente
+
+Cada episódio deverá apresentar:
+
+- Número
+- Título
+- Miniatura
+- Sinopse
+- Data de lançamento
+- Duração
+- Avaliação
+- Progresso
+- Idiomas
+- Resolução
+- Disponibilidade
+- Fontes
+- Download autorizado
+
+===========================================================
+24. SELETOR DE FONTES
+===========================================================
+
+Criar uma janela elegante para seleção de fontes.
+
+Apresentar as opções disponíveis em cards ou lista.
+
+Cada opção deverá informar:
+
+- Nome do provedor
+- Nome da edição
+- Qualidade real detectada
+- Resolução
+- Formato
+- Codec
+- Idioma
+- Dublado ou legendado
+- Tamanho quando disponível
+- Velocidade estimada
+- Estabilidade
+- Disponibilidade de legendas
+- Permissão de download
+- Presença de publicidade
+- Tipo de reprodução
+- Origem do conteúdo
+
+Adicionar indicadores:
+
+- Recomendado
+- Melhor qualidade
+- Mais estável
+- Menor consumo
+- Reprodução direta
+- Biblioteca pessoal
+
+Permitir:
+
+- Escolha automática
+- Escolha manual
+- Salvar provedor preferido
+- Ocultar provedor
+- Testar novamente
+- Atualizar fontes
+- Reportar erro
+
+Ocultar URLs técnicas e credenciais da interface comum.
+
+===========================================================
+25. PLAYER CINEMATOGRÁFICO
+===========================================================
+
+Criar player personalizado.
+
+Web:
+
+- Vidstack
+- HLS.js
+- DASH.js
+- HTML5 Video
+- Reprodução nativa quando compatível
+
+Android:
+
+- Media3
+- ExoPlayer
+
+iOS:
+
+- AVPlayer
+
+Desktop:
+
+- Player compatível com codecs suportados
+- Integração opcional com player local autorizado
+
+Formatos desejados conforme suporte:
+
+- MP4
+- WebM
+- MKV
+- MOV
+- HLS
+- MPEG-DASH
+
+Codecs:
+
+- H.264
+- H.265
+- VP9
+- AV1
+- AAC
+- Opus
+
+Detectar suporte real antes da reprodução.
+
+Funções:
+
+- Play
+- Pause
+- Avançar
+- Retroceder
+- Avançar 10 segundos
+- Retroceder 10 segundos
+- Barra de progresso
+- Prévia de cenas quando disponível
+- Controle de volume
+- Silenciar
+- Tela cheia
+- Picture-in-Picture
+- Controle de velocidade
+- Qualidade automática
+- Qualidade manual
+- Seleção de áudio
+- Seleção de legendas
+- Ajuste de sincronização
+- Próximo episódio
+- Episódio anterior
+- Pular abertura
+- Pular recapitulação
+- Pular créditos
+- Temporizador de desligamento
+- Bloqueio de tela
+- Controle por gestos
+- Reprodução contínua
+- Transmissão para televisão
+- Troca de fonte
+- Reconexão automática
+- Estatísticas técnicas
+
+Implementar velocidades:
+
+0.5x
+0.75x
+1x
+1.25x
+1.5x
+1.75x
+2x
+
+Implementar resoluções conforme realmente disponíveis:
+
+144p
+240p
+360p
+480p
+720p
+1080p
+1440p
+2160p
+
+Não apresentar resolução inexistente.
+
+Implementar seleção adaptativa de qualidade.
+
+Manter o progresso salvo a cada 10 segundos e nos
+eventos de pausa, encerramento e troca de dispositivo.
+
+===========================================================
+26. SISTEMA DE LEGENDAS E ÁUDIO
+===========================================================
+
+Suportar:
+
+- WebVTT
+- SRT
+- Legendas incorporadas
+- Legendas externas autorizadas
+- Arquivos enviados pelo usuário
+
+Permitir:
+
+- Tamanho
+- Cor
+- Fonte
+- Opacidade
+- Fundo
+- Contorno
+- Sombra
+- Posição
+- Sincronização
+- Idioma padrão
+
+Preferência inicial:
+
+1. Áudio português brasileiro.
+2. Áudio original com legenda em português.
+3. Áudio original.
+4. Outros idiomas disponíveis.
+
+Permitir salvar preferências por perfil.
+
+Implementar seleção automática de faixas.
+
+Não prometer dublagem quando não existir uma faixa
+de áudio correspondente.
+
+===========================================================
+27. SISTEMA DE PERFIS
+===========================================================
+
+Permitir:
+
+- Modo visitante
+- Cadastro opcional
+- Login
+- Recuperação de senha
+- Múltiplos perfis
+- Perfil infantil
+- Avatar
+- Nome personalizado
+- PIN
+- Idioma
+- Preferências individuais
+- Dispositivos conectados
+- Encerramento de sessões
+- Exclusão de conta
+
+Cada perfil possuirá:
+
+- Histórico próprio
+- Favoritos
+- Minha lista
+- Downloads
+- Preferências
+- Recomendações
+- Avaliações
+- Controle parental
+- Progresso de reprodução
+- Fontes preferidas
+
+===========================================================
+28. SINCRONIZAÇÃO ENTRE DISPOSITIVOS
+===========================================================
+
+Permitir que o usuário inicie um filme no computador
+e continue no celular ou televisão.
+
+Sincronizar:
+
+- Tempo assistido
+- Último episódio
+- Histórico
+- Favoritos
+- Minha lista
+- Preferências
+- Legendas
+- Qualidade
+- Avaliações
+
+Utilizar API central e eventos em tempo real quando
+necessário.
+
+Implementar mecanismo de resolução de conflitos.
+
+Quando o usuário estiver offline, salvar localmente as
+alterações e sincronizar posteriormente.
+
+===========================================================
+29. RECOMENDAÇÕES INTELIGENTES
+===========================================================
+
+Implementar algoritmo próprio sem dependência obrigatória
+de APIs externas pagas de IA.
+
+Utilizar:
+
+- Similaridade por gênero
+- Similaridade de palavras-chave
+- Preferência por atores
+- Preferência por diretores
+- Histórico de reprodução
+- Tempo assistido
+- Taxa de conclusão
+- Avaliação do usuário
+- Idioma
+- Ano
+- Popularidade
+- Disponibilidade real
+- Diversidade de recomendações
+
+Criar seções:
+
+- Escolhidos para você
+- Porque você assistiu
+- Continue sua maratona
+- Descubra novos gêneros
+- Recomendados para hoje
+- Filmes para assistir à noite
+- Filmes rápidos
+- Séries para o fim de semana
+- Surpreenda-me
+
+Implementar botão de escolha aleatória.
+
+Permitir informar:
+
+- Humor
+- Tempo disponível
+- Gênero
+- Companhia
+- Idioma
+- Tipo de conteúdo
+
+Retornar sugestões compatíveis e reproduzíveis.
+
+===========================================================
+30. DOWNLOADS E MODO OFFLINE
+===========================================================
+
+Implementar downloads apenas para conteúdos autorizados.
+
+Recursos:
+
+- Download individual
+- Download de temporada
+- Fila de downloads
+- Pausar
+- Retomar
+- Cancelar
+- Excluir
+- Priorizar
+- Escolher qualidade
+- Escolher áudio
+- Escolher legenda
+- Estimar tamanho
+- Limitar armazenamento
+- Baixar somente por Wi-Fi
+- Excluir episódios assistidos
+- Gerenciar validade quando aplicável
+
+No navegador, considerar as limitações de armazenamento.
+
+No aplicativo, utilizar armazenamento apropriado do sistema.
+
+===========================================================
+31. CALENDÁRIO E NOTIFICAÇÕES
+===========================================================
+
+Criar calendário mensal e semanal.
+
+Apresentar:
+
+- Estreias de filmes
+- Novos episódios
+- Novas temporadas
+- Lançamentos de animes
+- Conteúdos adicionados
+- Conteúdos da lista do usuário
+- Títulos que ficaram disponíveis gratuitamente
+
+Permitir notificações opcionais para:
+
+- Novo episódio
+- Nova temporada
+- Filme disponível
+- Download concluído
+- Conteúdo favorito atualizado
+- Nova fonte autorizada disponível
+
+Implementar central de notificações com histórico.
+
+===========================================================
+32. RECURSO ASSISTIR JUNTOS
+===========================================================
+
+Criar funcionalidade Watch Party.
+
+Permitir:
+
+- Criar sala privada
+- Gerar código de convite
+- Entrar em sala
+- Chat em tempo real
+- Sincronizar play
+- Sincronizar pause
+- Sincronizar posição
+- Escolher anfitrião
+- Transferir controle
+- Reações
+- Encerrar sala
+
+Utilizar WebSockets.
+
+Cada participante deverá possuir acesso autorizado
+à sua própria fonte de reprodução.
+
+Sincronizar comandos e posição de reprodução.
+
+Não retransmitir o arquivo audiovisual entre usuários.
+
+===========================================================
+33. PAINEL ADMINISTRATIVO
+===========================================================
+
+Criar sistema administrativo separado da interface
+de entretenimento.
+
+Módulos:
+
+- Visão geral
+- Gestão de usuários
+- Gestão de perfis
+- Gestão de conteúdos
+- Gestão de filmes
+- Gestão de séries
+- Gestão de episódios
+- Gestão de fontes
+- Gestão de provedores
+- Gestão de extensões
+- Gestão de licenças
+- Gestão de banners
+- Gestão de categorias
+- Gestão de recomendações
+- Gestão de notificações
+- Gestão de armazenamento
+- Monitoramento
+- Auditoria
+- Configurações
+- Backup
+
+Indicadores:
+
+- Total de filmes
+- Total de séries
+- Total de episódios
+- Total de animes
+- Conteúdos reproduzíveis
+- Conteúdos sem fonte
+- Conteúdos gratuitos
+- Conteúdos sem publicidade
+- Fontes ativas
+- Fontes indisponíveis
+- Provedores com erro
+- Usuários online
+- Reproduções simultâneas
+- Tempo total assistido
+- Taxa de abandono
+- Taxa de conclusão
+- Tempo médio de carregamento
+- Consumo de banda
+- Consumo de CPU
+- Consumo de memória
+- Armazenamento
+- Falhas de reprodução
+
+Criar gráficos interativos e filtros por período.
+
+===========================================================
+34. CENTRAL DE GERENCIAMENTO DE FONTES
+===========================================================
+
+Criar uma tela exclusiva para controlar integrações.
+
+Permitir adicionar, editar, ativar, desativar e testar
+provedores autorizados.
+
+Cada card de provedor deverá mostrar:
+
+- Logotipo
+- Nome
+- Tipo
+- Status
+- Versão
+- Quantidade de conteúdos
+- Quantidade de fontes válidas
+- Última sincronização
+- Latência
+- Taxa de sucesso
+- Erros recentes
+- Limite de requisições
+- Consumo de cota
+- Necessidade de autenticação
+- Prioridade
+- Licença
+
+Ações:
+
+- Testar conexão
+- Sincronizar agora
+- Atualizar catálogo
+- Validar mídias
+- Limpar cache
+- Alterar prioridade
+- Configurar credenciais
+- Consultar logs
+- Desativar
+- Remover
+
+Implementar sistema de extensões verificadas com
+permissões limitadas e versões controladas.
+
+Não executar código arbitrário recebido de terceiros.
+
+===========================================================
+35. BANCO DE DADOS
+===========================================================
+
+Criar modelagem relacional completa.
+
+Tabelas principais:
+
+IDENTIDADE
+
+- users
+- profiles
+- roles
+- permissions
+- sessions
+- devices
+- password_resets
+- user_preferences
+- parental_controls
+
+CATÁLOGO
+
+- media
+- movies
+- series
+- seasons
+- episodes
+- genres
+- media_genres
+- collections
+- collection_items
+- persons
+- cast_members
+- crew_members
+- studios
+- countries
+- languages
+- media_images
+- media_videos
+- media_translations
+- external_identifiers
+
+FONTES
+
+- providers
+- provider_capabilities
+- provider_credentials
+- provider_settings
+- provider_health
+- provider_sync_jobs
+- provider_logs
+- media_sources
+- stream_variants
+- audio_tracks
+- subtitles
+- media_licenses
+- source_validations
+- availability_regions
+
+USUÁRIO
+
+- favorites
+- watchlist
+- watch_history
+- playback_progress
+- ratings
+- reviews
+- recommendations
+- searches
+- saved_filters
+- downloads
+- notifications
+
+SISTEMA
+
+- playback_sessions
+- playback_events
+- analytics_events
+- audit_logs
+- application_settings
+- scheduled_jobs
+- cache_entries
+- system_errors
+
+SALAS
+
+- watch_rooms
+- watch_room_members
+- watch_room_events
+- watch_room_messages
+
+Implementar:
+
+- Chaves primárias
+- Chaves estrangeiras
+- Índices
+- Restrições de unicidade
+- Controle de concorrência
+- Migrações
+- Transações
+- Paginação
+- Integridade referencial
+- Registro de criação e atualização
+
+Separar informações públicas de credenciais privadas.
+
+Não armazenar URLs temporárias como referências
+permanentes de reprodução.
+
+===========================================================
+36. API REST
+===========================================================
+
+Criar API versionada em /api/v1.
+
+Grupos de rotas:
+
+/auth
+/users
+/profiles
+/devices
+/home
+/catalog
+/movies
+/series
+/seasons
+/episodes
+/animes
+/genres
+/collections
+/people
+/search
+/discover
+/trending
+/recommendations
+/providers
+/sources
+/playback
+/subtitles
+/audio
+/history
+/progress
+/favorites
+/watchlist
+/downloads
+/notifications
+/calendar
+/libraries
+/watch-party
+/admin
+/analytics
+/settings
+/health
+
+Implementar documentação OpenAPI e Swagger.
+
+Padronizar:
+
+- Respostas
+- Erros
+- Paginação
+- Ordenação
+- Filtros
+- Autenticação
+- Autorização
+- Identificadores de requisição
+
+===========================================================
+37. SEGURANÇA E PRIVACIDADE
+===========================================================
+
+Implementar:
+
+- Argon2id
+- HTTPS
+- Cookies HttpOnly quando aplicável
+- Armazenamento seguro no dispositivo
+- Controle de acesso
+- Autorização por recurso
+- Rate limiting
+- Validação de entradas
+- Proteção contra SQL Injection
+- Proteção contra XSS
+- Proteção contra CSRF
+- Proteção contra SSRF
+- Controle de CORS
+- Política de segurança de conteúdo
+- Criptografia de credenciais
+- Rotação de segredos
+- Auditoria administrativa
+- Revogação de sessões
+- Backup
+- Restauração
+- Exportação de dados
+- Exclusão de dados
+
+Não registrar senhas, tokens ou URLs assinadas em logs.
+
+Restringir conexões a servidores privados aos conectores
+pessoais explicitamente configurados.
+
+Implementar isolamento entre usuários e bibliotecas.
+
+Utilizar coleta mínima de dados.
+
+===========================================================
+38. OTIMIZAÇÃO E DESEMPENHO
+===========================================================
+
+O aplicativo deverá funcionar em equipamentos modestos,
+inclusive computadores com 4 GB de RAM.
+
+Implementar:
+
+- Lazy loading
+- Code splitting
+- Virtualização de listas
+- Cache de imagens
+- Imagens responsivas
+- WebP e AVIF quando compatíveis
+- Compressão HTTP
+- Paginação por cursor
+- Pré-carregamento controlado
+- Cancelamento de requisições
+- Cache de metadados
+- Limite de workers
+- Redução de re-renderizações
+- Carregamento progressivo
+- Controle de consumo de memória
+
+Criar modo econômico:
+
+- Desativar trailers automáticos
+- Reduzir animações
+- Reduzir resolução de imagens
+- Limitar requisições simultâneas
+- Reduzir pré-carregamento
+- Priorizar reprodução direta
+
+Evitar transcodificação no computador do usuário
+quando não for necessária.
+
+Não encaminhar todo o tráfego de vídeo pelo backend
+quando a fonte permitir reprodução direta autorizada.
+
+===========================================================
+39. INFRAESTRUTURA E HOSPEDAGEM
+===========================================================
+
+Permitir execução em:
+
+- Debian
+- Ubuntu
+- Windows
+- Docker
+- Servidor doméstico
+- VPS
+- Railway
+- Outros provedores compatíveis
+
+Criar dois ambientes:
+
+MODO LEVE
+
+- Frontend
+- Backend
+- PostgreSQL
+- Cache em memória
+- Tarefas agendadas simples
+- Sem transcodificação obrigatória
+
+MODO COMPLETO
+
+- Frontend
+- Backend
+- PostgreSQL
+- Redis
+- Workers
+- Filas
+- Monitoramento
+- Reverse proxy
+- Jellyfin opcional
+- Armazenamento adicional
+
+Criar arquivos:
+
+- Dockerfile
+- compose.yaml
+- .env.example
+- README.md
+- scripts de instalação
+- scripts de backup
+- scripts de restauração
+- scripts de atualização
+- healthchecks
+
+Permitir configuração automática inicial por meio
+de um assistente de instalação.
+
+Não exigir contratação de hospedagem para testes locais.
+
+===========================================================
+40. TESTES E VALIDAÇÃO
+===========================================================
+
+Utilizar:
+
+- Vitest
+- Playwright
+- Testes de integração
+- Testes de API
+- Testes mobile
+- Testes de reprodução
+- Testes de acessibilidade
+
+Validar:
+
+- Cadastro
+- Login
+- Modo visitante
+- Pesquisa
+- Importação de catálogo
+- Integrações externas
+- Reprodução real
+- Troca de qualidade
+- Troca de áudio
+- Legendas
+- Troca de fonte
+- Continuação de reprodução
+- Favoritos
+- Histórico
+- Sincronização
+- Downloads autorizados
+- Responsividade
+- Navegação por teclado
+- Controle remoto
+- Indisponibilidade de API
+- Queda de conexão
+- Recuperação de erros
+
+Testar com conteúdos reais de reprodução autorizada.
+
+Apresentar os resultados dos testes executados.
+
+Não declarar como testado o que não foi executado.
+
+===========================================================
+41. ETAPAS DE DESENVOLVIMENTO
+===========================================================
+
+FASE 1
+
+- Arquitetura
+- Monorepo
+- Banco de dados
+- Docker
+- Design system
+
+FASE 2
+
+- Motor de provedores
+- Integração TMDB
+- Integração TVMaze
+- Integração Internet Archive
+- Integração Wikimedia
+- Integração Jellyfin
+
+FASE 3
+
+- Motor de busca de fontes
+- Validação de mídia
+- Normalização
+- Deduplicação
+- Atualização automática
+
+FASE 4
+
+- Página inicial
+- Filmes
+- Séries
+- Animes
+- Pesquisa
+- Detalhes
+
+FASE 5
+
+- Player
+- Áudio
+- Legendas
+- Progresso
+- Fontes alternativas
+
+FASE 6
+
+- Perfis
+- Histórico
+- Favoritos
+- Recomendações
+- Sincronização
+
+FASE 7
+
+- Aplicativo Android
+- Aplicativo iOS
+- PWA
+- Desktop
+
+FASE 8
+
+- Android TV
+- Navegação por controle remoto
+- Chromecast
+- AirPlay
+
+FASE 9
+
+- Painel administrativo
+- Monitoramento
+- Auditoria
+- Gestão de provedores
+
+FASE 10
+
+- Testes
+- Otimizações
+- Documentação
+- Empacotamento
+- Preparação para hospedagem
+
+===========================================================
+42. CRITÉRIOS DE ENTREGA FINAL
+===========================================================
+
+A entrega deverá conter:
+
+- Código-fonte completo
+- Aplicação web funcional
+- Aplicação mobile funcional
+- PWA instalável
+- Backend funcional
+- Banco de dados configurado
+- Player funcional
+- Integrações reais
+- Sistema de fontes dinâmico
+- Painel administrativo
+- Docker Compose
+- APK quando o ambiente permitir
+- Documentação de compilação iOS
+- Documentação de instalação
+- Documentação de APIs
+- Relatório de testes
+- Relatório de integrações
+- Lista de limitações
+- Lista de serviços que exigem credenciais
+- Estimativa de custos opcionais
+
+Antes de finalizar, verificar integralmente o projeto.
+
+Corrigir erros de compilação, rotas quebradas,
+componentes incompletos, inconsistências visuais,
+falhas de autenticação, erros de reprodução e problemas
+de integração encontrados.
+
+Não encerrar o desenvolvimento após criar o frontend.
+
+Não substituir integrações reais por dados simulados.
+
+Não considerar a interface pronta como conclusão
+do projeto.
+
+O resultado deverá ser uma plataforma de streaming
+multiplataforma realmente utilizável, dinâmica,
+personalizável, independente e preparada para
+expansão contínua.

@@ -1,0 +1,6 @@
+{
+  "name": "LUMINA PLAY",
+  "description": "Plataforma aberta e modular de streaming audiovisual com agregação de provedores reais (Internet Archive, Wikimedia Commons, PeerTube, TVMaze, AniList, Jikan, TMDB, NASA, Blender Studio e Jellyfin), reprodução adaptativa, perfis, bibliotecas pessoais, Watch Party em tempo real e painel administrativo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

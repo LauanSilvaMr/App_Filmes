@@ -1,0 +1,1006 @@
+LUMINA PLAY — PROMPT DE IMPLEMENTAÇÃO NO PROJETO EXISTENTE
+
+Implemente as alterações no projeto aberto no Google AI Studio. Preserve o design, os dados, os perfis, o Firebase e as funcionalidades existentes. Não recrie o projeto. Entregue código executável e testes. Use o módulo audiovisual integral ao final deste documento. Trabalhe por etapas verificáveis para evitar perder progresso se a execução for interrompida.
+
+OBJETIVO
+Ampliar o acervo histórico e manter filmes, séries, temporadas e episódios recém-lançados atualizados. Na abertura, priorizar títulos que o usuário pode assistir agora, gratuitamente e sem anúncios. Na aba Explorar, permitir consultar também lançamentos que ainda não têm vídeo disponível. Interface em português brasileiro, região BR configurável.
+
+ETAPA 1 — RECUPERAR O PREVIEW
+Inspecione os scripts, logs de inicialização, porta, carregamento do React, chamadas de rede, configuração Firebase e erros do navegador. Identifique a causa se o preview ficar em “Loading your app”. Renderize a navegação sem aguardar todos os provedores. Trate falhas por seção com nova tentativa. Não esconda erros com dados fictícios. Verifique o modo visitante sem depender de autenticação externa. Execute build e checagem de tipos. Registre o resultado antes de avançar.
+
+ETAPA 2 — AUMENTAR O REPERTÓRIO
+Audite os conectores existentes em server/providers e reaproveite o motor atual. Confirme os contratos das APIs na documentação vigente. Liste fontes configuradas, funcionais, indisponíveis e sem credencial. Informe separadamente quantas fornecem metadados e quantas oferecem vídeos completos.
+
+• TMDB — com credencial no servidor, consultar discover/movie, discover/tv, now_playing, upcoming, temporadas e datas de lançamento por região. Buscar por intervalos de ano e mês, gênero e páginas. Para o Brasil, distinguir cinema, lançamento digital e primeira exibição. Não deduzir gratuidade de uma data de estreia. Cumprir atribuições e limites de armazenamento.
+• TVMaze — sincronizar séries, temporadas, especiais, episódios e programação. Incluir episódios recentes de séries antigas. Não usar a estreia estrangeira como confirmação de disponibilidade brasileira.
+• AniList e Jikan — enriquecer o catálogo de animes. Preservar nomes alternativos e distinguir especiais, filmes e temporadas.
+• OMDb — enriquecer por IMDb ID se houver chave. Nenhuma chave opcional pode bloquear o restante do catálogo.
+• Internet Archive — pesquisar coleções audiovisuais autorizadas com paginação. Consultar /metadata/{identifier}, verificar procedência, licença, idioma, duração e arquivos reproduzíveis. Não importar todo vídeo como longa-metragem.
+• Wikimedia Commons, PeerTube e acervos oficiais de produções abertas — verificar licença, créditos, incorporação e mídia disponível. Identificar curtas, trailers e extras separadamente. Manter material científico da NASA em seção própria.
+• Jellyfin, arquivos locais e playlists M3U autorizadas — integrar por perfil. Manter permissões privadas e impedir que URLs ou títulos particulares apareçam para outros usuários. Arquivos locais só devem aparecer como reproduzíveis no dispositivo que tem acesso.
+
+Comece pelos últimos 90 dias e por uma primeira página de títulos reproduzíveis. Em segundo plano, retroceda por períodos até cobrir o histórico permitido. Não fixe o catálogo em uma lista manual, na primeira página ou em dezenas de exemplos. Grave cursor, intervalo, última execução e erros por fonte. Retome após interrupção. Faça gravações idempotentes em lotes, respeite cotas, Retry-After e limites do Firestore. Estime leituras e escritas antes de sincronizações extensas. Não ative serviços pagos automaticamente.
+
+Atualize lançamentos e episódios a cada 6 horas quando houver agendador disponível. Ofereça sincronização manual protegida e atualização incremental sob demanda quando não houver agendador. Não crie uma varredura inteira por visitante. Revalide fontes vencidas ao abrir os detalhes. Falha temporária não deve apagar títulos.
+
+ETAPA 3 — ORGANIZAÇÃO E DESCOBERTA
+Separe obra, edição, temporada, episódio, fonte e faixa de áudio. Registre IDs externos, origem dos dados, idioma, território, tipo e data de estreia, data de inclusão, validade e última verificação. Use IDs cruzados para deduplicar. Em caso de dúvida compare título original, ano, direção e duração. Não misture remakes ou episódios diferentes.
+
+Na página inicial criar seções dinâmicas com paginação e “Ver todos”:
+• Assistir agora — somente fontes gratuitas, sem publicidade confirmada e compatíveis.
+• Estreias no Brasil — últimos 7, 30 e 90 dias, com data e modalidade.
+• Chegaram ao Lumina — ordenação pela data de inclusão, inclusive clássicos.
+• Novos episódios — mostrar temporada, episódio e data.
+• Séries completas — somente quando todos os episódios previstos estiverem disponíveis para aquele perfil.
+• Dublados em português, legendados em português, cinema brasileiro, animes, documentários, filmes clássicos e biblioteca pessoal.
+• Em breve — excluir da lista Assistir agora, permitir lembrete e mostrar data incerta quando necessário.
+
+Na busca, permitir alternar entre “Assistir agora” e “Catálogo completo”. Diferenciar “Assistir”, “Assistir ao trailer”, “Abrir no provedor”, “Avisar quando disponível” e “Sem fonte confirmada”. Se a publicidade for desconhecida, excluir a fonte do filtro sem anúncios. Um título recém-lançado sem vídeo pode ser salvo na lista. Avisar uma única vez quando surgir uma fonte autorizada que atenda às preferências.
+
+ETAPA 4 — PLAYER INTEGRADO
+Reutilize CinematicPlayer, SourceSelectorModal, MediaDetailModal e componentes equivalentes se existirem. Conecte cada botão Assistir ao ID da obra ou episódio escolhido. O servidor valida autorização, região, edição, disponibilidade e compatibilidade. Recuse HTML de erro, trailers tratados como filme, URLs vencidas e destinos não permitidos. Não trate HTTP 200 isolado como prova de reprodução.
+
+Para web e PWA, usar vídeo HTML5, HLS nativo quando disponível, HLS.js ou DASH.js conforme o formato. Nos apps nativos existentes usar o player compatível da plataforma. Se houver apenas uma PWA, declarar essa limitação. Respeitar players oficiais, CORS, DRM e permissões de processamento.
+
+Exibir poster, carregamento, reproduzir, pausar, avançar e voltar 10 s, barra de tempo, volume, tela cheia, velocidade, PiP, áudio, legendas, qualidade automática e manual, troca de fonte e próximo episódio conforme suporte. Incluir gestos e teclado. Exibir apenas faixas e resoluções detectadas. Pular abertura somente com marcações confiáveis.
+
+Salvar progresso a cada 10 s localmente e ao pausar, sair ou trocar de episódio. Consolidar escritas remotas para controlar custo. Sincronizar por perfil e episódio quando autenticado. Para visitante usar armazenamento local. Na retomada, oferecer continuar ou reiniciar. Se a fonte falhar, tentar outra autorizada da mesma edição preservando a posição. Impedir repetição infinita e mostrar erro acionável quando não houver alternativa.
+
+ETAPA 5 — COMPROVAÇÃO
+1. Abrir o preview e verificar visualmente a página inicial em desktop e celular.
+2. Registrar contagens reais antes e depois por provedor, filmes únicos, séries, episódios, obras completas reproduzíveis, trailers e registros sem vídeo. Se não houver contagem anterior, indicar isso.
+3. Testar importação de segunda página, retomada, atualização de episódio e duas sincronizações sem duplicação.
+4. Testar lançamento futuro, lançamento já ocorrido sem vídeo, clássico recém-adicionado e série com episódio faltando.
+5. Reproduzir um filme completo autorizado e um episódio real disponível. Confirmar primeiro quadro, avanço do tempo por 30 s, busca temporal, pausa e retomada. Testar o próximo episódio se existir. Se não houver episódio autorizado, registrar a lacuna. Não substituir por trailer.
+6. Testar falha de provedor, ausência de chave TMDB e fonte expirada. Confirmar que a interface continua utilizável.
+7. Entregar arquivos modificados, comandos, resultados, capturas do preview quando possível e pendências. Distinguir recursos implementados, testados e bloqueados. Não publicar nem contratar serviços automaticamente.
+
+Depois de estabilizar catálogo e reprodução, implementar integralmente o módulo abaixo por etapas. Manter os controles dependentes de capacidade e medir o impacto no desempenho. Não substituir a infraestrutura existente apenas para adicionar caches alternativos.
+
+MÓDULO AVANÇADO DE DESEMPENHO, INTELIGÊNCIA AUDIOVISUAL,
+OTIMIZAÇÃO E DIFERENCIAIS TECNOLÓGICOS — LUMINA PLAY
+
+Desenvolver uma arquitetura especializada em desempenho,
+baixa latência, processamento audiovisual, inteligência
+artificial, reprodução adaptativa e experiência personalizada.
+
+Criar um subsistema denominado LUMINA AI ENGINE.
+
+Esse subsistema deverá funcionar de maneira modular,
+independente e integrada ao player principal.
+
+A aplicação deverá proporcionar uma experiência fluida
+desde dispositivos modestos até computadores com GPUs
+dedicadas de alto desempenho.
+
+Priorizar tecnologias gratuitas e de código aberto.
+
+===========================================================
+01. CONSULTAS PARALELAS E INTELIGENTES
+===========================================================
+
+- Consultar múltiplas fontes simultaneamente.
+- Limitar concorrência por provedor.
+- Retornar resultados progressivamente.
+- Priorizar a primeira fonte adequada e validada.
+- Cancelar requisições desnecessárias.
+- Implementar timeout configurável.
+- Implementar fallback automático.
+- Monitorar latência individual.
+- Registrar estabilidade histórica.
+- Implementar circuit breaker.
+- Implementar retentativas progressivas.
+- Identificar provedores temporariamente indisponíveis.
+- Criar classificação dinâmica de fontes.
+
+Implementar atualização em segundo plano.
+
+Não bloquear o player aguardando todas as consultas.
+
+===========================================================
+02. CACHE MULTICAMADAS
+===========================================================
+
+Implementar:
+
+- L1 em memória.
+- L2 Redis opcional.
+- L3 PostgreSQL.
+- L4 IndexedDB no navegador.
+- L5 SQLite no aplicativo.
+- Cache de imagens.
+- Cache de metadados.
+- Cache de resultados de pesquisa.
+- Cache de disponibilidade.
+- Cache de processamento audiovisual autorizado.
+- Invalidação automática.
+- TTL configurável.
+- Stale-while-revalidate.
+- Deduplicação de requisições simultâneas.
+- Prevenção de cache stampede.
+- Limitação de armazenamento.
+- Estratégias LRU.
+
+Não armazenar conteúdo audiovisual de terceiros sem
+permissão correspondente.
+
+Respeitar expiração de URLs e sessões.
+
+===========================================================
+03. PESQUISA INSTANTÂNEA
+===========================================================
+
+- Pesquisa indexada.
+- Meilisearch opcional.
+- PostgreSQL Full Text Search.
+- pg_trgm.
+- Autocompletar.
+- Debounce de 250 ms.
+- Correção de digitação.
+- Pesquisa sem acentos.
+- Pesquisa por sinônimos.
+- Pesquisa por título alternativo.
+- Paginação por cursor.
+- Cancelamento de pesquisas anteriores.
+- Histórico inteligente.
+- Ranking por relevância e disponibilidade.
+
+===========================================================
+04. PRÉ-CARREGAMENTO INTELIGENTE
+===========================================================
+
+- Pré-carregar informações dos filmes em destaque.
+- Pré-carregar detalhes mediante intenção de navegação.
+- Preparar fontes ao abrir detalhes.
+- Preparar próximo episódio aos 80% de reprodução.
+- Pré-carregar legendas selecionadas.
+- Preparar configurações do player.
+- Respeitar limites de internet.
+- Respeitar armazenamento disponível.
+- Respeitar consumo de bateria.
+- Desativar prefetch pesado em modo econômico.
+- Cancelar tarefas abandonadas.
+- Priorizar conteúdo visível.
+
+Não iniciar downloads pesados sem necessidade.
+
+===========================================================
+05. PLAYER DE ALTO DESEMPENHO
+===========================================================
+
+Implementar:
+
+- Adaptive Bitrate Streaming.
+- HLS.
+- MPEG-DASH.
+- Buffer adaptativo.
+- Recuperação automática de falhas.
+- Reprodução direta prioritária.
+- Decodificação por hardware quando suportada.
+- Monitoramento de frames perdidos.
+- Monitoramento de buffering.
+- Troca automática de qualidade.
+- Reconexão inteligente.
+- Preservação do progresso.
+- Controle de latência.
+- Estimativa de largura de banda.
+- Controle de memória.
+- Recuperação de segmentos com falha.
+- Continuidade entre dispositivos.
+
+Implementar ajuste automático de qualidade conforme
+a capacidade real da conexão e do dispositivo.
+
+===========================================================
+06. OTIMIZAÇÃO DE INTERFACE
+===========================================================
+
+- Virtualização de grandes listas.
+- Lazy loading.
+- Code splitting.
+- Tree shaking.
+- Imagens responsivas.
+- WebP e AVIF.
+- Intersection Observer.
+- Skeleton loading.
+- Memoização quando justificável.
+- Renderização progressiva.
+- Evitar requisições duplicadas.
+- Liberar recursos de players inativos.
+- Limitar vídeos simultâneos.
+- Evitar operações pesadas na thread principal.
+- Utilizar Web Workers quando necessário.
+- Respeitar preferências de redução de movimento.
+
+===========================================================
+07. PROCESSAMENTO EM SEGUNDO PLANO
+===========================================================
+
+Implementar:
+
+- Atualização incremental do catálogo.
+- Sincronização de metadados.
+- Verificação de disponibilidade.
+- Atualização de recomendações.
+- Limpeza de cache.
+- Processamento de imagens.
+- Monitoramento de provedores.
+- Filas com prioridades.
+- Retentativas com backoff exponencial.
+- Processamento audiovisual autorizado.
+- Geração de miniaturas.
+- Análise de qualidade.
+- Processamento de legendas.
+- Controle de concorrência.
+- Cancelamento de tarefas.
+- Recuperação de tarefas interrompidas.
+
+===========================================================
+08. MONITORAMENTO DE DESEMPENHO
+===========================================================
+
+Monitorar continuamente:
+
+- Tempo de resposta.
+- Latência P50, P95 e P99.
+- Cache hit rate.
+- Consumo de CPU.
+- Consumo de GPU quando disponível.
+- Consumo de memória.
+- Tempo de inicialização do player.
+- Tempo de buffering.
+- Taxa de erros.
+- Consultas lentas.
+- Quantidade de requisições externas.
+- Consumo de banda.
+- Core Web Vitals.
+- Frames perdidos.
+- FPS de reprodução.
+- Tempo de processamento por quadro.
+- Resolução original.
+- Resolução de saída.
+- Eficiência dos filtros.
+- Consumo energético quando disponível.
+
+Criar dashboard administrativo com gráficos históricos
+e acompanhamento em tempo real.
+
+===========================================================
+09. ESCALABILIDADE
+===========================================================
+
+Preparar a arquitetura para adicionar serviços
+independentes em Golang quando os testes demonstrarem
+necessidade de maior desempenho.
+
+Evitar microsserviços desnecessários na primeira versão.
+
+Implementar inicialmente uma arquitetura modular que
+permita separar serviços futuramente.
+
+Executar benchmarks e testes de carga antes de afirmar
+que as metas de desempenho foram atingidas.
+
+===========================================================
+10. LUMINA AI ENGINE
+===========================================================
+
+Criar um motor de inteligência audiovisual responsável
+por analisar e aprimorar vídeos e áudios.
+
+Organizar em módulos independentes:
+
+- Device Analyzer
+- Video Analyzer
+- Audio Analyzer
+- Network Analyzer
+- Quality Controller
+- Enhancement Engine
+- Super Resolution Engine
+- Frame Interpolation Engine
+- Subtitle Engine
+- Performance Monitor
+- Hardware Acceleration Manager
+
+O motor deverá selecionar automaticamente quais
+funcionalidades são adequadas para cada dispositivo.
+
+Nunca tornar a inteligência artificial obrigatória
+para assistir conteúdos.
+
+Priorizar estabilidade da reprodução sobre melhorias
+visuais adicionais.
+
+===========================================================
+11. ANÁLISE AUTOMÁTICA DO DISPOSITIVO
+===========================================================
+
+Detectar, quando disponível:
+
+- Sistema operacional.
+- Navegador.
+- Arquitetura.
+- Capacidade gráfica.
+- Quantidade de processadores lógicos.
+- Memória aproximada.
+- Resolução da tela.
+- Densidade de pixels.
+- Taxa de atualização.
+- Suporte a WebGL.
+- Suporte a WebGPU.
+- Suporte a WebCodecs.
+- Suporte a Media Capabilities.
+- Suporte a decodificação acelerada.
+- Estado da bateria.
+- Condições de economia de energia.
+
+Quando informações de hardware não estiverem
+disponíveis, utilizar testes rápidos de desempenho.
+
+Não utilizar informações do dispositivo para rastreamento
+ou identificação persistente do usuário.
+
+Classificar o dispositivo em:
+
+- Básico.
+- Intermediário.
+- Avançado.
+- Alto desempenho.
+
+Permitir reavaliação automática durante a reprodução.
+
+===========================================================
+12. ANÁLISE AUTOMÁTICA DO VÍDEO
+===========================================================
+
+Identificar:
+
+- Resolução original.
+- Resolução exibida.
+- Taxa de bits.
+- FPS.
+- Codec.
+- Perfil do codec.
+- Profundidade de cor.
+- Espaço de cor.
+- Proporção da imagem.
+- HDR ou SDR.
+- Nível estimado de ruído.
+- Compressão.
+- Nitidez.
+- Contraste.
+- Luminosidade.
+- Artefatos visuais.
+- Frames duplicados.
+- Entrelaçamento.
+- Tipo de conteúdo.
+
+Identificar, quando possível:
+
+- Filme.
+- Anime.
+- Desenho.
+- Documentário.
+- Produção antiga.
+- Vídeo de baixa resolução.
+- Vídeo com muita movimentação.
+- Vídeo com granulação cinematográfica.
+
+Aplicar filtros adequados ao tipo de conteúdo.
+
+Preservar a intenção visual original.
+
+===========================================================
+13. SUPER-RESOLUÇÃO E UPSCALING
+===========================================================
+
+Implementar um módulo de aumento de resolução.
+
+Avaliar as seguintes tecnologias:
+
+- Real-ESRGAN.
+- Anime4K.
+- ONNX Runtime.
+- OpenCV.
+- FFmpeg.
+- WebGL.
+- WebGPU.
+- Shaders GLSL.
+- Shaders WGSL.
+- Algoritmos Lanczos.
+- Interpolação bicúbica.
+
+Permitir diferentes níveis:
+
+- Upscaling convencional.
+- Upscaling com filtros de nitidez.
+- Upscaling acelerado por GPU.
+- Upscaling especializado para animações.
+- Super-resolução por inteligência artificial.
+- Processamento avançado em servidor próprio.
+
+Possibilidades de saída:
+
+- 240p para 480p.
+- 360p para 720p.
+- 480p para 720p.
+- 480p para 1080p.
+- 720p para 1080p.
+- 1080p para 1440p.
+- 1080p para 2160p.
+
+Não apresentar resolução aprimorada como resolução
+nativa do arquivo.
+
+Exibir informações como:
+
+Original 720p
+Saída 1080p aprimorada
+
+ou
+
+Original 1080p
+Saída 4K por super-resolução
+
+Evitar reconstrução excessiva, halos, detalhes
+artificiais e inconsistências temporais.
+
+Verificar licenças dos modelos e respectivos pesos
+antes de distribuir ou integrar.
+
+===========================================================
+14. FILTROS DE MELHORIA DE IMAGEM
+===========================================================
+
+Implementar filtros configuráveis:
+
+- Sharpening.
+- Unsharp Mask.
+- Denoising.
+- Deblocking.
+- Debanding.
+- Redução de artefatos.
+- Correção de gamma.
+- Controle de exposição.
+- Controle de saturação.
+- Controle de temperatura.
+- Controle de contraste.
+- Controle de luminosidade.
+- Ajuste de sombras.
+- Ajuste de realces.
+- Redução de ruído cromático.
+- Deinterlacing.
+- Redução de efeito serrilhado.
+
+Permitir intensidade de 0 a 100.
+
+Criar valores padrão conservadores.
+
+Evitar destruir texturas naturais, granulação original
+e detalhes de pele.
+
+Implementar restauração imediata dos valores originais.
+
+===========================================================
+15. PROCESSAMENTO ESPECIALIZADO PARA ANIMES
+===========================================================
+
+Criar modo Anime.
+
+Avaliar Anime4K e algoritmos especializados.
+
+Implementar:
+
+- Aprimoramento de contornos.
+- Redução de serrilhado.
+- Preservação de linhas.
+- Redução de ruído.
+- Melhoria de cores.
+- Correção de compressão.
+- Preservação de textos.
+- Preservação de desenhos originais.
+- Upscaling adequado para animações.
+
+Não aplicar automaticamente interpolação agressiva
+a animações com baixa taxa de quadros intencional.
+
+===========================================================
+16. INTERPOLAÇÃO DE QUADROS
+===========================================================
+
+Criar funcionalidade opcional de aumento de fluidez.
+
+Avaliar:
+
+- RIFE.
+- Optical Flow.
+- Algoritmos de interpolação por GPU.
+- FFmpeg minterpolate.
+
+Possibilitar saídas como:
+
+- 24 FPS para 48 FPS.
+- 25 FPS para 50 FPS.
+- 30 FPS para 60 FPS.
+- 60 FPS para 120 FPS.
+
+Somente disponibilizar opções compatíveis com
+o hardware e a tela.
+
+Detectar mudanças de cena.
+
+Evitar criação de quadros incorretos em cortes.
+
+Monitorar:
+
+- Ghosting.
+- Distorções.
+- Atraso audiovisual.
+- Consumo gráfico.
+- Tempo por quadro.
+
+Manter a taxa original como padrão para filmes.
+
+Permitir desativação imediata.
+
+===========================================================
+17. RESTAURAÇÃO DE VÍDEOS ANTIGOS
+===========================================================
+
+Criar modo especial de restauração para conteúdos
+autorizados.
+
+Implementar:
+
+- Redução de ruído.
+- Redução de manchas.
+- Correção de contraste.
+- Estabilização quando necessária.
+- Recuperação moderada de nitidez.
+- Correção de cores.
+- Redução de compressão.
+- Super-resolução.
+- Restauração facial opcional.
+
+Avaliar GFPGAN e modelos equivalentes.
+
+A restauração facial deverá ser opcional e informar
+que detalhes podem ser reconstruídos artificialmente.
+
+Preservar sempre o arquivo original.
+
+===========================================================
+18. INTELIGÊNCIA DE ÁUDIO
+===========================================================
+
+Criar um sistema denominado Lumina Audio Engine.
+
+Utilizar, conforme compatibilidade:
+
+- Web Audio API.
+- FFmpeg.
+- AudioWorklet.
+- Filtros DSP.
+- Compressores.
+- Limitadores.
+- Equalizadores.
+- Modelos de redução de ruído.
+
+Implementar:
+
+- Normalização de volume.
+- Controle de faixa dinâmica.
+- Redução de picos sonoros.
+- Realce de diálogos.
+- Equalizador gráfico.
+- Equalizador paramétrico opcional.
+- Reforço de graves.
+- Controle de agudos.
+- Sincronização audiovisual.
+- Conversão multicanal para estéreo.
+- Redução de ruído em fontes de voz.
+- Balanceamento entre canais.
+
+Criar perfis:
+
+- Original.
+- Cinema.
+- Diálogos.
+- Noturno.
+- Fones de ouvido.
+- Televisão.
+- Alto-falantes de notebook.
+- Música.
+- Personalizado.
+
+Não introduzir clipping.
+
+Não aplicar filtros de voz agressivos sobre
+trilhas cinematográficas por padrão.
+
+===========================================================
+19. LEGENDAS COM INTELIGÊNCIA ARTIFICIAL
+===========================================================
+
+Avaliar:
+
+- Whisper.
+- Faster Whisper.
+- whisper.cpp.
+- Modelos locais de tradução.
+- ONNX Runtime.
+
+Implementar para mídias autorizadas:
+
+- Transcrição automática.
+- Geração de legendas.
+- Tradução.
+- Sincronização automática.
+- Correção de atrasos.
+- Legendas bilíngues.
+- Exportação SRT.
+- Exportação WebVTT.
+- Identificação de idioma.
+- Revisão manual.
+- Identificação de falantes quando suportada.
+
+Permitir processamento local ou em servidor próprio.
+
+Indicar claramente quando uma legenda foi gerada
+automaticamente.
+
+===========================================================
+20. MODOS DE QUALIDADE
+===========================================================
+
+Criar diferentes perfis de reprodução.
+
+MODO ORIGINAL
+
+- Preservar vídeo original.
+- Preservar taxa de quadros.
+- Desativar filtros.
+- Priorizar fidelidade.
+
+MODO ECONÔMICO
+
+- Baixo consumo de CPU.
+- Baixo consumo de GPU.
+- Menor utilização de bateria.
+- Menor consumo de internet.
+- Sem inteligência artificial pesada.
+- Sem interpolação.
+
+MODO AUTOMÁTICO
+
+- Analisar hardware.
+- Analisar conexão.
+- Analisar vídeo.
+- Selecionar filtros adequados.
+- Reavaliar desempenho continuamente.
+
+MODO EQUILIBRADO
+
+- Correção moderada de nitidez.
+- Redução leve de ruído.
+- Upscaling convencional.
+- Ajuste moderado de áudio.
+
+MODO CINEMA
+
+- Preservação de proporção.
+- Preservação de FPS original.
+- Ajustes configuráveis de contraste.
+- Preservação de cores.
+- Perfil de áudio cinematográfico.
+
+MODO ULTRA
+
+- Processamento avançado.
+- Filtros acelerados por GPU.
+- Upscaling de alta qualidade.
+- Redução de artefatos.
+
+MODO IA
+
+- Super-resolução.
+- Restauração inteligente.
+- Processamento neural.
+- Aceleração por hardware.
+- Monitoramento de desempenho.
+
+MODO ANIME
+
+- Anime4K quando compatível.
+- Aprimoramento de linhas.
+- Preservação de contornos.
+
+MODO PERSONALIZADO
+
+- Controle individual de todos os filtros suportados.
+- Salvamento de configuração.
+- Presets por dispositivo.
+- Presets por conteúdo.
+
+===========================================================
+21. CONTROLE ADAPTATIVO DE DESEMPENHO
+===========================================================
+
+Durante a reprodução, monitorar continuamente
+o tempo de processamento.
+
+Referências de orçamento por quadro:
+
+- 24 FPS aproximadamente 41,67 ms.
+- 30 FPS aproximadamente 33,33 ms.
+- 60 FPS aproximadamente 16,67 ms.
+- 120 FPS aproximadamente 8,33 ms.
+
+Reservar margem para decodificação, apresentação,
+áudio e demais operações.
+
+Quando o processamento ultrapassar o orçamento:
+
+1. Reduzir intensidade dos filtros.
+2. Desativar interpolação.
+3. Reduzir complexidade do modelo.
+4. Reduzir fator de upscaling.
+5. Desativar filtros de alto custo.
+6. Retornar à reprodução original.
+
+Implementar histerese para impedir alterações
+constantes entre os modos.
+
+Não interromper a reprodução para manter efeitos
+visuais adicionais.
+
+===========================================================
+22. PROCESSAMENTO LOCAL E NO SERVIDOR
+===========================================================
+
+Implementar três estratégias.
+
+ESTRATÉGIA A — LOCAL LEVE
+
+- WebGL.
+- Shaders.
+- Filtros simples.
+- Processamento gráfico moderado.
+- Baixo consumo.
+
+ESTRATÉGIA B — LOCAL AVANÇADO
+
+- WebGPU quando disponível.
+- ONNX Runtime.
+- GPU dedicada.
+- Modelos de IA otimizados.
+- Processamento nativo.
+
+ESTRATÉGIA C — SERVIDOR PRÓPRIO
+
+- FFmpeg.
+- Python.
+- PyTorch.
+- ONNX Runtime.
+- Real-ESRGAN.
+- Workers de processamento.
+- GPU compatível.
+- Fila de tarefas.
+
+Permitir processamento prévio de arquivos próprios
+e conteúdos cuja transformação seja autorizada.
+
+Preservar sempre a versão original.
+
+Não enviar vídeos particulares para servidores
+externos sem consentimento.
+
+Não depender de uma GPU na nuvem para o funcionamento
+básico do aplicativo.
+
+===========================================================
+23. PAINEL DE QUALIDADE DO PLAYER
+===========================================================
+
+Criar um painel acessível durante a reprodução.
+
+Apresentar:
+
+- Qualidade original.
+- Qualidade de saída.
+- Resolução da tela.
+- FPS original.
+- FPS de saída.
+- Codec.
+- Bitrate.
+- Velocidade de conexão.
+- Buffer disponível.
+- Frames perdidos.
+- Aceleração por hardware.
+- Inteligência artificial ativa.
+- Filtros ativos.
+- Consumo estimado de dados.
+- Fonte selecionada.
+
+Controles:
+
+- Qualidade.
+- Modo de reprodução.
+- Super-resolução.
+- Nitidez.
+- Contraste.
+- Saturação.
+- Brilho.
+- Temperatura.
+- Redução de ruído.
+- Interpolação.
+- Realce de diálogos.
+- Normalização de áudio.
+- Restaurar original.
+
+Adicionar comparação antes e depois.
+
+Implementar comparação lado a lado ou mediante
+controle deslizante quando tecnicamente suportada.
+
+===========================================================
+24. INTELIGÊNCIA DE CONEXÃO
+===========================================================
+
+Criar sistema preditivo de estabilidade.
+
+Analisar:
+
+- Velocidade atual.
+- Variação de velocidade.
+- Latência.
+- Erros de segmentos.
+- Tempo de carregamento.
+- Buffer restante.
+- Histórico da conexão.
+- Estabilidade da fonte.
+- Taxa de consumo do vídeo.
+
+Prever risco de travamento.
+
+Reduzir a qualidade antes de esgotar o buffer.
+
+Aumentar a qualidade gradualmente após recuperação.
+
+Permitir limite de consumo de dados por hora.
+
+Criar modo especializado para conexões instáveis.
+
+===========================================================
+25. DIFERENCIAIS INTELIGENTES DE EXPERIÊNCIA
+===========================================================
+
+Implementar:
+
+- Recomendação baseada no tempo disponível.
+- Recomendação baseada no humor informado.
+- Escolha automática de filmes.
+- Seleção de filmes para grupos.
+- Modo assistir juntos.
+- Continuação entre dispositivos.
+- Legendas bilíngues.
+- Modo aprendizado de idiomas.
+- Identificação de episódios já assistidos.
+- Detector de conteúdos duplicados.
+- Organização automática de franquias.
+- Ordem cronológica de sagas.
+- Ordem de lançamento.
+- Detecção de versões diferentes de filmes.
+- Alertas de disponibilidade gratuita.
+- Monitoramento da qualidade das fontes.
+- Histórico de qualidade de reprodução.
+- Personalização individual por dispositivo.
+- Modo acessibilidade.
+- Modo infantil.
+- Temporizador de descanso.
+
+===========================================================
+26. RESTRIÇÕES TÉCNICAS E COMPATIBILIDADE
+===========================================================
+
+Respeitar as limitações de:
+
+- CORS.
+- DRM.
+- Players incorporados.
+- Sistemas operacionais.
+- Navegadores.
+- Codecs.
+- Hardware disponível.
+- Licenças.
+- Autorização de processamento.
+
+Quando uma fonte não permitir acesso aos quadros
+decodificados, utilizar o player original compatível.
+
+Não tentar contornar proteções de mídia.
+
+Desativar automaticamente funcionalidades incompatíveis.
+
+Informar ao usuário quais recursos estão disponíveis
+para o vídeo atual.
+
+Nunca simular inteligência artificial através de
+indicadores falsos ou alterações meramente cosméticas.
+
+===========================================================
+27. TESTES DE QUALIDADE AUDIOVISUAL
+===========================================================
+
+Executar testes comparativos utilizando:
+
+- VMAF.
+- PSNR.
+- SSIM.
+- Avaliação visual.
+- Tempo por quadro.
+- Frames perdidos.
+- Estabilidade temporal.
+- Consumo de memória.
+- Consumo de CPU.
+- Consumo de GPU.
+- Latência audiovisual.
+
+Utilizar materiais autorizados e referências adequadas.
+
+Comparar vídeos originais, versões degradadas e
+versões aprimoradas.
+
+Não declarar melhoria objetiva com base apenas
+no aumento da resolução de saída.
+
+Testar em:
+
+- Computador com 4 GB de RAM.
+- Computador intermediário.
+- Computador com GPU dedicada.
+- Android básico.
+- Android intermediário.
+- Android avançado.
+- Navegador desktop.
+- Navegador mobile.
+- Televisão compatível.
+
+Registrar quais testes foram efetivamente executados.
+
+===========================================================
+28. CRITÉRIOS DE ACEITAÇÃO
+===========================================================
+
+O sistema deverá:
+
+- Reproduzir vídeos mesmo sem IA disponível.
+- Detectar recursos suportados.
+- Aplicar filtros reais.
+- Permitir comparar original e aprimorado.
+- Preservar o arquivo original.
+- Evitar travamentos provocados pelos filtros.
+- Desativar recursos pesados automaticamente.
+- Adaptar qualidade conforme dispositivo.
+- Manter sincronização entre áudio e vídeo.
+- Salvar preferências.
+- Funcionar na web e no aplicativo.
+- Apresentar métricas reais de desempenho.
+- Documentar limitações e custos opcionais.
+- Funcionar sem APIs pagas obrigatórias.
+
+Implementar progressivamente cada funcionalidade.
+
+Primeiro garantir reprodução estável.
+
+Depois implementar filtros leves.
+
+Em seguida implementar processamento acelerado.
+
+Por último integrar os modelos avançados de IA.
+
+Entregar código funcional, documentação, testes,
+benchmarks e relatório de compatibilidade.
+
+Não considerar a funcionalidade concluída apenas
+porque o botão correspondente existe na interface.
